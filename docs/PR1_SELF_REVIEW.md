@@ -17,18 +17,18 @@
 | 11 | トランザクション | BEGIN/COMMIT/ROLLBACKで一括登録する | ✅ |
 | 12 | DBファイル | saveDb()でnippo.dbへ書き出す | ✅ |
 | 13 | エラー応答 | 不正入力400、重複409、保存失敗500を返す | ✅ |
-| 14 | TypeScript | tsc --noEmitを実行した | ✅ |
-| 15 | ESLint | ESLintを実行した | ✅ |
-| 16 | SQL動作 | 登録、重複拒否、外部キー、ROLLBACKを確認した | ✅ |
+| 14 | TypeScript | PRブランチのコードでtsc --noEmitを実行 | ⏳ |
+| 15 | ESLint | PRブランチのコードでESLintを実行 | ⏳ |
+| 16 | SQL動作 | sql.jsで同じテーブル構成の登録、重複拒否、外部キー、ROLLBACKを確認 | ✅ |
 | 17 | Next.js本番ビルド | 実行環境のSWCバイナリ不足により未確認 | ⏳ |
 | 18 | 実ブラウザ保存 | Windows開発PCで最終確認が必要 | ⏳ |
 
 ## 確認結果
 
-- TypeScript：成功
-- ESLint：成功
-- sql.jsによるSQL確認：日報本体と作業行の登録、重複登録拒否、外部キー制約、ROLLBACKを確認
+- SQL確認：日報本体と作業行の登録、重複登録拒否、外部キー制約、ROLLBACKを確認
+- TypeScript・ESLint：PRブランチを開発PCへ取り込んだ後に実行してください
 - Next.js本番ビルド：この実行環境ではLinux用SWCバイナリがなく未確認
+- 実ブラウザからの保存：Windows開発PCで最終確認が必要
 
 ## レビュー時の確認事項
 
