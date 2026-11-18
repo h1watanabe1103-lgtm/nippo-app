@@ -1,0 +1,226 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { calculateSummary, formatMinutes, validateDailyReport } from "@/lib/report-calculations";
+import {
+  WORK_CATEGORIES,
+  type DailyReportInput,
+  type UserOption,
+  type WorkCategory,
+  type WorkRow,
+} from "@/types/daily-report";
+
+function newRow(): WorkRow {
+  return {
+    id: `row-${Date.now()}-${Math.random()}`,
+    startTime: "",
+    endTime: "",
+    category: "設計",
+    content: "",
+    deliverable: "",
+    issueAndAction: "",
+  };
+}
+
+function today(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+export default function DailyReportForm({ users }: { users: UserOption[] }) {
+  const router = useRouter();
+  const [form, setForm] = useState<DailyReportInput>(() => ({
+    targetDate: today(),
+    userId: users[0]?.id ?? 0,
+    reflection: "",
+    lateEarlyOutMinutes: 0,
+    items: [newRow()],
+  }));
+  const [errors, setErrors] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const summary = useMemo(
+    () => calculateSummary(form.items, form.lateEarlyOutMinutes),
+    [form.items, form.lateEarlyOutMinutes]
+  );
+
+  function updateRow(id: string, changes: Partial<WorkRow>) {
+    setForm((current) => ({
+      ...current,
+      items: current.items.map((row) => row.id === id ? { ...row, ...changes } : row),
+    }));
+  }
+
+  function updateField<K extends keyof DailyReportInput>(key: K, value: DailyReportInput[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validationErrors = validateDailyReport(form);
+    if (validationErrors.length) {
+      setErrors(validationErrors);
+      return;
+    }
+    setErrors([]);
+    setSaving(true);
+    try {
+      const response = await fetch("/api/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const result = await response.json() as { error?: string; errors?: string[] };
+      if (!response.ok) {
+        setErrors(result.errors ?? [result.error ?? "日報を保存できませんでした。"]);
+        return;
+      }
+      router.push("/");
+      router.refresh();
+    } catch {
+      setErrors(["サーバーに接続できませんでした。"]);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
+      <div className="mx-auto max-w-5xl">
+        <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
+        <h1 className="mb-2 mt-3 text-2xl font-bold">作業日報入力</h1>
+        <p className="mb-6 text-sm text-slate-500">入力内容は保存前とAPI側の両方で確認します。</p>
+
+        {errors.length > 0 && (
+          <div role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            <p className="mb-2 font-semibold">入力内容を確認してください。</p>
+            <ul className="list-inside list-disc">{errors.map((error, i) => <li key={i}>{error}</li>)}</ul>
+          </div>
+        )}
+
+        {users.length === 0 ? (
+          <p className="rounded-lg bg-white p-5 text-amber-800">社員情報がありません。usersテーブルに社員を登録してください。</p>
+        ) : (
+          <form onSubmit={submit} className="space-y-5">
+            <section className="grid gap-4 rounded-xl border bg-white p-5 sm:grid-cols-2">
+              <label className="text-sm font-medium">
+                作成日 *
+                <input type="date" required value={form.targetDate}
+                  onChange={(e) => updateField("targetDate", e.target.value)}
+                  className="mt-1 block w-full rounded border p-2" />
+              </label>
+              <label className="text-sm font-medium">
+                氏名 *
+                <select required value={form.userId}
+                  onChange={(e) => updateField("userId", Number(e.target.value))}
+                  className="mt-1 block w-full rounded border p-2">
+                  {users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
+                </select>
+              </label>
+            </section>
+
+            <section className="rounded-xl border bg-white p-5">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h2 className="font-semibold">作業行</h2>
+                <button type="button" onClick={() => setForm((v) => ({ ...v, items: [...v.items, newRow()] }))}
+                  className="rounded bg-blue-50 px-3 py-2 text-sm text-blue-700">＋ 作業行を追加</button>
+              </div>
+              <div className="space-y-4">
+                {form.items.map((row, index) => (
+                  <div key={row.id} className="rounded-lg border bg-slate-50 p-4">
+                    <div className="mb-3 flex justify-between">
+                      <h3 className="font-medium">作業 {index + 1}</h3>
+                      <button type="button" onClick={() => setForm((v) => ({
+                        ...v, items: v.items.filter((item) => item.id !== row.id),
+                      }))} className="text-sm text-red-600">削除</button>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <label className="text-sm">開始 *
+                        <input type="time" min="08:00" max="20:00" step={900} required value={row.startTime}
+                          onChange={(e) => updateRow(row.id, { startTime: e.target.value })}
+                          className="mt-1 block w-full rounded border bg-white p-2" />
+                      </label>
+                      <label className="text-sm">終了 *
+                        <input type="time" min="08:00" max="20:00" step={900} required value={row.endTime}
+                          onChange={(e) => updateRow(row.id, { endTime: e.target.value })}
+                          className="mt-1 block w-full rounded border bg-white p-2" />
+                      </label>
+                      <label className="text-sm">作業分類 *
+                        <select value={row.category} onChange={(e) => updateRow(row.id, { category: e.target.value as WorkCategory })}
+                          className="mt-1 block w-full rounded border bg-white p-2">
+                          {WORK_CATEGORIES.map((category) => <option key={category}>{category}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <label className="text-sm">作業内容 *
+                        <textarea required rows={2} value={row.content}
+                          onChange={(e) => updateRow(row.id, { content: e.target.value })}
+                          className="mt-1 block w-full rounded border bg-white p-2" />
+                      </label>
+                      <label className="text-sm">成果物
+                        <textarea rows={2} value={row.deliverable}
+                          onChange={(e) => updateRow(row.id, { deliverable: e.target.value })}
+                          className="mt-1 block w-full rounded border bg-white p-2" />
+                      </label>
+                      <label className="text-sm sm:col-span-2">問題点と対策
+                        <textarea rows={2} value={row.issueAndAction}
+                          onChange={(e) => updateRow(row.id, { issueAndAction: e.target.value })}
+                          className="mt-1 block w-full rounded border bg-white p-2" />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="rounded-xl border bg-white p-5">
+              <h2 className="mb-3 font-semibold">時間集計</h2>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Summary label="作業時間計" value={formatMinutes(summary.workMinutes)} />
+                <Summary label="早・残時間" value={formatMinutes(summary.earlyOvertimeMinutes)}
+                  detail={`早出 ${formatMinutes(summary.earlyMinutes)} / 残業 ${formatMinutes(summary.overtimeMinutes)}`} />
+                <Summary label="作業正味時間" value={formatMinutes(summary.netWorkMinutes)} />
+                <Summary label="アイドル時間" value={formatMinutes(summary.idleMinutes)} />
+              </div>
+              <label className="mt-4 block text-sm">遅・早・外時間（分）
+                <input type="number" min="0" step="15" value={form.lateEarlyOutMinutes}
+                  onChange={(e) => updateField("lateEarlyOutMinutes", Math.max(0, Number(e.target.value) || 0))}
+                  className="mt-1 block w-full rounded border p-2" />
+              </label>
+              <p className="mt-2 text-xs text-slate-500">
+                早出・残業は暫定で9:00前と17:30以降を集計します。遅・早・外時間は分数で入力します。
+              </p>
+            </section>
+
+            <section className="rounded-xl border bg-white p-5">
+              <h2 className="mb-3 font-semibold">一日の反省及び所感</h2>
+              <textarea rows={4} value={form.reflection}
+                onChange={(e) => updateField("reflection", e.target.value)}
+                className="block w-full rounded border p-2" />
+            </section>
+
+            <div className="flex justify-end gap-3">
+              <Link href="/" className="rounded border bg-white px-4 py-2">キャンセル</Link>
+              <button type="submit" disabled={saving}
+                className="rounded bg-slate-900 px-5 py-2 text-white disabled:opacity-50">
+                {saving ? "保存中..." : "日報を保存する"}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Summary({ label, value, detail }: { label: string; value: string; detail?: string }) {
+  return (
+    <div className="rounded-lg bg-slate-50 p-3">
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="mt-1 text-lg font-bold">{value}</p>
+      {detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}
+    </div>
+  );
+}
