@@ -243,7 +243,7 @@ export default function BusinessPlanForm({
       </div>
 
       <div className="mx-auto max-w-6xl">
-        <header className="mb-6">
+        <header className="no-print mb-6">
           <p className="text-sm font-semibold text-emerald-700">業務計画書</p>
           <h1 className="mt-1 text-2xl font-bold">業務計画書の入力</h1>
           <p className="mt-2 text-sm text-slate-600">
@@ -264,7 +264,7 @@ export default function BusinessPlanForm({
         )}
 
         <form onSubmit={savePlan} className="space-y-5">
-          <section className="grid gap-4 rounded-xl border bg-white p-5 sm:grid-cols-2">
+          <section className="no-print grid gap-4 rounded-xl border bg-white p-5 sm:grid-cols-2">
             <label className="text-sm font-medium">
               提出日 *
               <input type="date" required value={form.targetDate}
@@ -281,7 +281,7 @@ export default function BusinessPlanForm({
             </label>
           </section>
 
-          <section className="rounded-xl border bg-white p-5">
+          <section className="no-print rounded-xl border bg-white p-5">
             <h2 className="mb-3 font-semibold">KPI</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm">
@@ -315,7 +315,7 @@ export default function BusinessPlanForm({
           </div>
 
           {PLAN_TIME_BANDS.map((band) => (
-            <section key={band.id} className="rounded-xl border bg-white p-5">
+            <section key={band.id} className="no-print rounded-xl border bg-white p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-semibold">{band.label}（{band.start}〜{band.end}）</h2>
@@ -381,7 +381,7 @@ export default function BusinessPlanForm({
             </section>
           ))}
 
-          <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5">
+          <section className="no-print rounded-xl border border-emerald-200 bg-emerald-50 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm text-emerald-900">所要時間の合計</p>
