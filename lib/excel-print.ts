@@ -46,7 +46,7 @@ function patchCell(xml: string, address: string, value: CellValue): string {
 
   const opening = found[0].match(/^<c([^>]*)/);
   if (!opening) throw new Error(`セル ${address} のXMLを読み取れません。`);
-  const attributes = opening[1].replace(/\\s+t="[^"]*"/g, "");
+  const attributes = opening[1].replace(/\s+t="[^"]*"/g, "");
   const replacement = typeof value === "number"
     ? `<c${attributes}><v>${Number.isFinite(value) ? value : 0}</v></c>`
     : `<c${attributes} t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
@@ -55,7 +55,7 @@ function patchCell(xml: string, address: string, value: CellValue): string {
 
 function patchMerge(xml: string, range: string): string {
   if (xml.includes(`ref="${range}"`)) return xml;
-  const match = xml.match(/<mergeCells count="(\\d+)">/);
+  const match = xml.match(/<mergeCells count="(\d+)">/);
   if (!match) throw new Error("テンプレートのセル結合情報がありません。");
   const count = Number(match[1]) + 1;
   return xml
@@ -171,10 +171,10 @@ function dateParts(date: string) {
   return { year, month, day };
 }
 
-export async function createDailyReportExcel(input: DailyReportInput): Promise<Buffer> {
+export async function createDailyReportExcel(input: DailyReportInput, userName: string): Promise<Buffer> {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
-    X1: year, Z1: month, AB1: day,
+    X1: year, Z1: month, AB1: day, X2: userName,
     U9: input.reflection,
   };
 
@@ -216,10 +216,10 @@ export async function createDailyReportExcel(input: DailyReportInput): Promise<B
   return applyTemplate({ "xl/worksheets/sheet1.xml": cells }, { mergeReflection: true });
 }
 
-export async function createBusinessPlanExcel(input: BusinessPlanInput): Promise<Buffer> {
+export async function createBusinessPlanExcel(input: BusinessPlanInput, userName: string): Promise<Buffer> {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
-    G3: `：　${year}年　${month}月　${day}日`,
+    G3: `：　${year}年　${month}月　${day}日`, G4: userName,
     B5: `${month}月  ${day}日に行なう業務です`,
     D28: minutesToLabel(countPlanMinutes(input.slots)),
   };
