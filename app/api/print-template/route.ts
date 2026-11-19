@@ -27,7 +27,7 @@ function parseRequest(value: unknown): PrintRequest | null {
     const payload = value.payload;
     if (typeof payload.targetDate !== "string" || !validDate(payload.targetDate) ||
         typeof payload.reflection !== "string" || typeof payload.lateEarlyOutMinutes !== "number" ||
-        !Array.isArray(payload.items)) return null;
+        !Array.isArray(payload.items) || payload.items.length > 27) return null;
     const itemsOk = payload.items.every((item) => isRecord(item) &&
       typeof item.startTime === "string" && typeof item.endTime === "string" &&
       typeof item.category === "string" && typeof item.content === "string" &&
