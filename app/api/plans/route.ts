@@ -105,7 +105,10 @@ export async function GET(request: Request) {
   const userId = Number(searchParams.get("userId"));
   const source = searchParams.get("source") ?? "current";
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isInteger(userId) || userId <= 0) {
+  const parsedDate = new Date(`${date}T00:00:00Z`);
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === date;
+  if (!validDate || !Number.isInteger(userId) || userId <= 0) {
     return Response.json({ error: "提出日と氏名を指定してください。" }, { status: 400 });
   }
 
