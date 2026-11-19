@@ -47,6 +47,7 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
   }));
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const summary = useMemo(
     () => calculateSummary(form.items, form.lateEarlyOutMinutes),
     [form.items, form.lateEarlyOutMinutes]
@@ -67,6 +68,34 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
 
   function updateField<K extends keyof DailyReportInput>(key: K, value: DailyReportInput[K]) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  async function exportExcel() {
+    setExporting(true);
+    setErrors([]);
+    try {
+      const response = await fetch("/api/print/daily", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!response.ok) {
+        const result = await response.json() as { error?: string; errors?: string[] };
+        setErrors(result.errors ?? [result.error ?? "原紙Excelを作成できませんでした。"]);
+        return;
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `日報_${form.targetDate}.xlsx`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setErrors(["原紙Excelのダウンロードに失敗しました。"]);
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
