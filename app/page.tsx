@@ -8,6 +8,7 @@ type ReportRow = {
   userName: string;
   targetDate: string;
   reportStatus: string;
+  planStatus: string;
   reflection: string;
 };
 
@@ -15,7 +16,7 @@ export default async function DailyReportListPage() {
   const db = await getDb();
   const statement = db.prepare(`
     SELECT dr.id, u.name AS userName, dr.target_date AS targetDate,
-           dr.report_status AS reportStatus, dr.reflection
+           dr.report_status AS reportStatus, dr.plan_status AS planStatus, dr.reflection
     FROM daily_reports dr
     JOIN users u ON u.id = dr.user_id
     ORDER BY dr.target_date DESC, dr.id DESC
@@ -57,7 +58,7 @@ export default async function DailyReportListPage() {
                 <tr key={report.id}>
                   <td className="p-4">{report.targetDate}</td>
                   <td className="p-4">{report.userName}</td>
-                  <td className="p-4">{report.reportStatus === "submitted" ? "提出済み" : "下書き"}</td>
+                  <td className="p-4">{report.reportStatus === "submitted" ? "日報提出済み" : report.planStatus === "saved" ? "計画保存済み" : "下書き"}</td>
                   <td className="max-w-sm truncate p-4">{report.reflection}</td>
                 </tr>
               ))}
