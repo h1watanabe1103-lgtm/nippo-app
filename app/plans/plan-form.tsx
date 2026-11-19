@@ -444,7 +444,7 @@ export default function BusinessPlanForm({
             <Link href="/" className="rounded-lg border bg-white px-4 py-2">キャンセル</Link>
             <button type="button" onClick={() => window.print()}
               className="rounded-lg border bg-white px-4 py-2">印刷プレビュー</button>
-            <button type="submit" disabled={saving || users.length === 0}
+            <button type="submit" disabled={saving || loadingCurrent || users.length === 0}
               className="rounded-lg bg-slate-900 px-5 py-2 font-semibold text-white disabled:opacity-50">
               {saving ? "保存中..." : "業務計画を保存"}
             </button>
