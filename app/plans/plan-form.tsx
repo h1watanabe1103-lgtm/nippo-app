@@ -67,6 +67,7 @@ export default function BusinessPlanForm({
   const [errors, setErrors] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [copying, setCopying] = useState(false);
   const [loadingCurrent, setLoadingCurrent] = useState(false);
 
@@ -209,6 +210,35 @@ export default function BusinessPlanForm({
       setMessage("前日の計画の複製に失敗しました。");
     } finally {
       setCopying(false);
+    }
+  }
+
+  async function exportExcel() {
+    setMessage("");
+    setErrors([]);
+    setExporting(true);
+    try {
+      const response = await fetch("/api/print/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!response.ok) {
+        const result = await response.json() as { error?: string; errors?: string[] };
+        setErrors(result.errors ?? [result.error ?? "原紙Excelを作成できませんでした。"]);
+        return;
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `業務計画書_${form.targetDate}.xlsx`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setErrors(["原紙Excelのダウンロードに失敗しました。"]);
+    } finally {
+      setExporting(false);
     }
   }
 
