@@ -78,8 +78,6 @@ function fillDaily(workbook: ExcelJS.Workbook, payload: DailyReportInput, userNa
     if (occupied.has(row)) continue;
     occupied.add(row);
 
-    const [startHour, startMinute] = item.startTime.split(":");
-    const [endHour, endMinute] = item.endTime.split(":");
     sheet.getCell(`C${row}`).value = item.category;
     sheet.getCell(`G${row}`).value = item.content;
     const startTotal = hour * 60 + minute;
