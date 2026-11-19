@@ -10,3 +10,98 @@ body {
   margin: 0;
   font-family: Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
 }
+
+
+/* 業務計画書：印刷時は入力操作を隠し、実績工数・完了有無は記入用の空欄にする */
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 10pt;
+  }
+
+  main {
+    min-height: 0 !important;
+    background: #fff !important;
+    padding: 0 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .plan-print {
+    margin: 0 !important;
+    color: #000;
+    font-family: Arial, "Yu Gothic", sans-serif;
+  }
+
+  .plan-print h1 {
+    margin: 0 0 6mm;
+    font-size: 18pt;
+    text-align: center;
+  }
+
+  .plan-print h2 {
+    margin: 4mm 0 2mm;
+    font-size: 12pt;
+  }
+
+  .plan-print-kpi {
+    width: 100%;
+    margin: 3mm 0;
+    border-collapse: collapse;
+  }
+
+  .plan-print table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 8pt;
+  }
+
+  .plan-print th,
+  .plan-print td {
+    border: 1px solid #333;
+    padding: 2mm 1.5mm;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+  }
+
+  .plan-print th {
+    background: #eee !important;
+    print-color-adjust: exact;
+  }
+
+  .plan-print-band {
+    break-inside: avoid;
+  }
+
+  .plan-print-band tbody td {
+    height: 6mm;
+  }
+
+  .plan-print .actual-entry {
+    min-width: 18mm;
+  }
+
+  .plan-print-total {
+    margin-top: 4mm;
+    font-size: 11pt;
+    font-weight: bold;
+    text-align: right;
+  }
+}

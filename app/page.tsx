@@ -8,6 +8,7 @@ type ReportRow = {
   userName: string;
   targetDate: string;
   reportStatus: string;
+  planStatus: string;
   reflection: string;
 };
 
@@ -15,7 +16,7 @@ export default async function DailyReportListPage() {
   const db = await getDb();
   const statement = db.prepare(`
     SELECT dr.id, u.name AS userName, dr.target_date AS targetDate,
-           dr.report_status AS reportStatus, dr.reflection
+           dr.report_status AS reportStatus, dr.plan_status AS planStatus, dr.reflection
     FROM daily_reports dr
     JOIN users u ON u.id = dr.user_id
     ORDER BY dr.target_date DESC, dr.id DESC
@@ -36,9 +37,14 @@ export default async function DailyReportListPage() {
             <h1 className="text-2xl font-bold">社内日報・業務計画システム</h1>
             <p className="text-sm text-slate-500">日報一覧</p>
           </div>
-          <Link href="/reports/new" className="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">
-            ＋ 新規日報作成
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/plans" className="rounded-lg border border-emerald-700 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800">
+              業務計画書を作成
+            </Link>
+            <Link href="/reports/new" className="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">
+              ＋ 新規日報作成
+            </Link>
+          </div>
         </header>
         <div className="overflow-x-auto rounded-xl border bg-white">
           <table className="w-full text-left text-sm">
@@ -52,7 +58,7 @@ export default async function DailyReportListPage() {
                 <tr key={report.id}>
                   <td className="p-4">{report.targetDate}</td>
                   <td className="p-4">{report.userName}</td>
-                  <td className="p-4">{report.reportStatus === "submitted" ? "提出済み" : "下書き"}</td>
+                  <td className="p-4">{report.reportStatus === "submitted" ? "日報提出済み" : report.planStatus === "saved" ? "計画保存済み" : "下書き"}</td>
                   <td className="max-w-sm truncate p-4">{report.reflection}</td>
                 </tr>
               ))}
