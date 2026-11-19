@@ -36,9 +36,14 @@ export default async function DailyReportListPage() {
             <h1 className="text-2xl font-bold">社内日報・業務計画システム</h1>
             <p className="text-sm text-slate-500">日報一覧</p>
           </div>
-          <Link href="/reports/new" className="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">
-            ＋ 新規日報作成
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/plans" className="rounded-lg border border-emerald-700 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800">
+              業務計画書を作成
+            </Link>
+            <Link href="/reports/new" className="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">
+              ＋ 新規日報作成
+            </Link>
+          </div>
         </header>
         <div className="overflow-x-auto rounded-xl border bg-white">
           <table className="w-full text-left text-sm">
