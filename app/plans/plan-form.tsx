@@ -28,6 +28,14 @@ function blankSlots(): BusinessPlanInput["slots"] {
   return { 1: [newTask()], 2: [newTask()], 3: [newTask()] };
 }
 
+function normalizeSlots(slots: BusinessPlanInput["slots"]): BusinessPlanInput["slots"] {
+  return {
+    1: slots[1].map((row) => ({ ...row, id: newTask().id })),
+    2: slots[2].map((row) => ({ ...row, id: newTask().id })),
+    3: slots[3].map((row) => ({ ...row, id: newTask().id })),
+  };
+}
+
 export default function BusinessPlanForm({
   users,
   initialDate,
@@ -103,14 +111,6 @@ export default function BusinessPlanForm({
     void loadCurrentPlan();
     return () => { active = false; };
   }, [form.targetDate, form.userId]);
-
-  function normalizeSlots(slots: BusinessPlanInput["slots"]): BusinessPlanInput["slots"] {
-    return {
-      1: slots[1].map((row) => ({ ...row, id: newTask().id })),
-      2: slots[2].map((row) => ({ ...row, id: newTask().id })),
-      3: slots[3].map((row) => ({ ...row, id: newTask().id })),
-    };
-  }
 
   function updateField<K extends keyof BusinessPlanInput>(key: K, value: BusinessPlanInput[K]) {
     setForm((current) => ({ ...current, [key]: value }));
