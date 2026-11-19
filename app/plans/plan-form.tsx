@@ -36,6 +36,18 @@ function normalizeSlots(slots: BusinessPlanInput["slots"]): BusinessPlanInput["s
   };
 }
 
+function formatJapaneseDate(dateText: string): string {
+  const [year, month, day] = dateText.split("-").map(Number);
+  if (!year || !month || !day) return dateText;
+  return `${year}年${month}月${day}日`;
+}
+
+function formatPlanDateSentence(dateText: string): string {
+  const [, month, day] = dateText.split("-").map(Number);
+  if (!month || !day) return "";
+  return `${month}月 ${day}日に行なう業務です`;
+}
+
 export default function BusinessPlanForm({
   users,
   initialDate,
@@ -395,49 +407,98 @@ export default function BusinessPlanForm({
             </div>
           </section>
 
-          <section className="print-only plan-print">
-            <h1>業務計画書</h1>
-            <p>提出日：{form.targetDate}　　氏名：{users.find((user) => user.id === form.userId)?.name ?? ""}</p>
-            <table className="plan-print-kpi">
+          <section className="print-only original-plan-print">
+            <table className="original-plan-sheet" aria-label="原紙形式の業務計画書">
+              <colgroup>
+                <col className="plan-col-time" />
+                <col className="plan-col-category" />
+                <col className="plan-col-task" />
+                <col className="plan-col-minutes" />
+                <col className="plan-col-effort" />
+                <col className="plan-col-deadline" />
+                <col className="plan-col-remarks" />
+                <col className="plan-col-stamp" />
+              </colgroup>
               <tbody>
-                <tr><th>KPI 提案数</th><td>{form.proposalCount}</td><th>結果確認数</th><td>{form.resultCheckCount}</td></tr>
-                <tr><th>優先対応</th><td colSpan={3}>{form.priorityResponse}</td></tr>
+                <tr className="plan-title-row">
+                  <td colSpan={2}></td>
+                  <th colSpan={4}>業 務 計 画 書</th>
+                  <td colSpan={2}></td>
+                </tr>
+                <tr className="plan-meta-row">
+                  <td colSpan={5}></td>
+                  <th>提出日</th>
+                  <td colSpan={2}>： {formatJapaneseDate(form.targetDate)}</td>
+                </tr>
+                <tr className="plan-meta-row">
+                  <td colSpan={5}></td>
+                  <th>氏　名</th>
+                  <td colSpan={2}>{users.find((user) => user.id === form.userId)?.name ?? ""}</td>
+                </tr>
+                <tr className="plan-statement-row">
+                  <td></td>
+                  <td colSpan={7}>{formatPlanDateSentence(form.targetDate)}</td>
+                </tr>
+                <tr className="plan-column-heading-row">
+                  <th></th>
+                  <th>作業分類</th>
+                  <th>作業名</th>
+                  <th>所要時間</th>
+                  <th>予工数</th>
+                  <th>納期</th>
+                  <th>備考</th>
+                  <th>終了印</th>
+                </tr>
+              </tbody>
+              {PLAN_TIME_BANDS.map((band) => {
+                const rows = form.slots[band.id].slice(0, 6);
+                const printableRows: Array<PlanTaskInput | null> = [
+                  ...rows,
+                  ...Array.from({ length: Math.max(0, 6 - rows.length) }, () => null),
+                ];
+                return (
+                  <tbody key={band.id}>
+                    {printableRows.map((task, index) => (
+                      <tr className="plan-task-row" key={`print-${band.id}-${index}`}>
+                        <td className="plan-time-mark">
+                          {index === 2 ? band.start : index === 3 ? "～" : index === 4 ? band.end : ""}
+                        </td>
+                        <td>{task?.category ?? ""}</td>
+                        <td>{task?.taskName ?? ""}</td>
+                        <td className="plan-number-cell">
+                          {task?.estimatedMinutes === null || task?.estimatedMinutes === undefined
+                            ? ""
+                            : minutesToLabel(task.estimatedMinutes)}
+                        </td>
+                        <td></td>
+                        <td>{task?.deadline ?? ""}</td>
+                        <td>{task?.remarks ?? ""}</td>
+                        <td></td>
+                      </tr>
+                    ))}
+                    {band.id !== 3 && (
+                      <tr className="plan-spacer-row">
+                        <td colSpan={8}></td>
+                      </tr>
+                    )}
+                  </tbody>
+                );
+              })}
+              <tbody>
+                <tr className="plan-total-row">
+                  <th>計</th>
+                  <td></td>
+                  <td></td>
+                  <td className="plan-number-cell">{minutesToLabel(totalMinutes)}</td>
+                  <td></td>
+                  <td></td>
+                  <td></td>
+                  <td></td>
+                </tr>
+                <tr className="plan-bottom-row"><td colSpan={8}></td></tr>
+                <tr className="plan-bottom-row"><td colSpan={8}></td></tr>
               </tbody>
             </table>
-            {PLAN_TIME_BANDS.map((band) => {
-              const rows = form.slots[band.id];
-              const printableRows: Array<PlanTaskInput | null> = [
-                ...rows,
-                ...Array.from({ length: Math.max(0, 6 - rows.length) }, () => null),
-              ];
-              return (
-                <section className="plan-print-band" key={band.id}>
-                  <h2>{band.label}（{band.start}〜{band.end}）</h2>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>作業分類</th><th>作業名</th><th>所要時間（分）</th>
-                        <th>納期</th><th>備考</th><th>実績工数（記入欄）</th><th>完了有無</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {printableRows.map((task, index) => (
-                        <tr key={`print-${band.id}-${index}`}>
-                          <td>{task?.category ?? ""}</td>
-                          <td>{task?.taskName ?? ""}</td>
-                          <td>{task?.estimatedMinutes ?? ""}</td>
-                          <td>{task?.deadline ?? ""}</td>
-                          <td>{task?.remarks ?? ""}</td>
-                          <td className="actual-entry"></td>
-                          <td className="actual-entry"></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
-              );
-            })}
-            <p className="plan-print-total">所要時間の合計：{minutesToLabel(totalMinutes)}</p>
           </section>
 
           <div className="no-print flex flex-wrap justify-end gap-3 pb-8">
