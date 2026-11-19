@@ -41,7 +41,7 @@ function loadPlan(userId: number, targetDate: string) {
   const dbPromise = getDb();
   return dbPromise.then((db) => {
     const reportStatement = db.prepare(`
-      SELECT id, target_date, proposal_count, result_check_count, priority_response
+      SELECT id, target_date, plan_status, proposal_count, result_check_count, priority_response
       FROM daily_reports
       WHERE user_id = ? AND target_date = ?
     `);
@@ -52,7 +52,7 @@ function loadPlan(userId: number, targetDate: string) {
     } finally {
       reportStatement.free();
     }
-    if (!report) return null;
+    if (!report || String(report.plan_status) !== "saved") return null;
 
     const slots: Record<PlanTimeBandId, Array<{
       id: string;
