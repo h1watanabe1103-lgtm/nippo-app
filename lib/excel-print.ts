@@ -40,13 +40,13 @@ function escapeXml(value: string): string {
 
 function patchCell(xml: string, address: string, value: CellValue): string {
   const escapedAddress = address.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const expression = new RegExp(`<c\\b(?=[^>]*\\br="${escapedAddress}")[^>]*(?:\\/>|>[\\s\\S]*?<\\/c>)`);
+  const expression = new RegExp(`<c\\b(?=[^>]*\\br="${escapedAddress}"(?:\\s|\\/?>))[^>]*?(?:\\/>|>[\\s\\S]*?<\\/c>)`);
   const found = xml.match(expression);
   if (!found) throw new Error(`テンプレートにセル ${address} がありません。`);
 
   const opening = found[0].match(/^<c([^>]*)/);
   if (!opening) throw new Error(`セル ${address} のXMLを読み取れません。`);
-  const attributes = opening[1].replace(/\s+t="[^"]*"/g, "");
+  const attributes = opening[1].replace(/\s+t="[^"]*"/g, "").replace(/\/\s*$/, "");
   const replacement = typeof value === "number"
     ? `<c${attributes}><v>${Number.isFinite(value) ? value : 0}</v></c>`
     : `<c${attributes} t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
