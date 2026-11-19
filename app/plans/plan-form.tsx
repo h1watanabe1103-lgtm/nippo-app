@@ -28,11 +28,6 @@ function blankSlots(): BusinessPlanInput["slots"] {
   return { 1: [newTask()], 2: [newTask()], 3: [newTask()] };
 }
 
-function hasTaskValue(task: PlanTaskInput): boolean {
-  return Boolean(task.category || task.taskName.trim() || task.estimatedMinutes !== null ||
-    task.deadline.trim() || task.remarks.trim());
-}
-
 export default function BusinessPlanForm({
   users,
   initialDate,
