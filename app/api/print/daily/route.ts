@@ -1,0 +1,70 @@
+import { getDb } from "@/lib/db";
+import { validateDailyReport } from "@/lib/report-calculations";
+import { createDailyReportExcel } from "@/lib/excel-print";
+import type { DailyReportInput } from "@/types/daily-report";
+
+export const runtime = "nodejs";
+
+function isDailyReportInput(value: unknown): value is DailyReportInput {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const body = value as Record<string, unknown>;
+  return typeof body.targetDate === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(body.targetDate) &&
+    typeof body.userId === "number" &&
+    typeof body.reflection === "string" &&
+    typeof body.lateEarlyOutMinutes === "number" &&
+    Array.isArray(body.items) &&
+    body.items.every((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const row = item as Record<string, unknown>;
+      return typeof row.id === "string" &&
+        typeof row.startTime === "string" &&
+        typeof row.endTime === "string" &&
+        typeof row.category === "string" &&
+        typeof row.content === "string" &&
+        typeof row.deliverable === "string" &&
+        typeof row.issueAndAction === "string";
+    });
+}
+
+export async function POST(request: Request) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "送信データを読み取れませんでした。" }, { status: 400 });
+  }
+  if (!isDailyReportInput(body)) {
+    return Response.json({ error: "日報データの形式が正しくありません。" }, { status: 400 });
+  }
+  const errors = validateDailyReport(body);
+  if (errors.length) return Response.json({ errors }, { status: 400 });
+
+  try {
+    const db = await getDb();
+    const statement = db.prepare("SELECT name FROM users WHERE id = ?");
+    let userName = "";
+    try {
+      statement.bind([body.userId]);
+      if (statement.step()) userName = String(statement.getAsObject().name ?? "");
+    } finally {
+      statement.free();
+    }
+    if (!userName) return Response.json({ error: "選択された社員が見つかりません。" }, { status: 404 });
+
+    const file = await createDailyReportExcel(body, userName);
+    const filename = `日報_${body.targetDate}.xlsx`;
+    return new Response(new Uint8Array(file), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (error) {
+    console.error("日報Excelの作成に失敗しました:", error);
+    return Response.json({
+      error: "原紙Excelを作成できませんでした。テンプレートファイルの配置を確認してください。",
+    }, { status: 500 });
+  }
+}
