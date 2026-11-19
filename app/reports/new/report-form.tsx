@@ -120,7 +120,7 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
           <p className="no-print rounded-lg bg-white p-5 text-amber-800">社員情報がありません。usersテーブルに社員を登録してください。</p>
         ) : (
           <>
-          <form onSubmit={submit} className="space-y-5">
+          <form onSubmit={submit} className="no-print space-y-5">
             <section className="grid gap-4 rounded-xl border bg-white p-5 sm:grid-cols-2">
               <label className="text-sm font-medium">
                 作成日 *
@@ -240,14 +240,14 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
             </div>
             <table className="daily-paper-grid">
               <colgroup>
-                <col span={2} className="daily-col-time" />
-                <col span={4} className="daily-col-category" />
-                <col span={4} className="daily-col-content" />
-                <col span={2} className="daily-col-duration" />
-                <col className="daily-col-complete" />
-                <col span={2} className="daily-col-deliverable" />
-                <col span={5} className="daily-col-issues" />
-                <col span={8} className="daily-col-reflection" />
+                {Array.from({ length: 28 }, (_, index) => (
+                  <col
+                    key={index}
+                    style={{
+                      width: index === 0 ? "3.723%" : index === 14 ? "3.983%" : "3.55%",
+                    }}
+                  />
+                ))}
               </colgroup>
               <thead>
                 <tr>
