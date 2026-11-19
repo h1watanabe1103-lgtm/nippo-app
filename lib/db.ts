@@ -1,0 +1,77 @@
+import initSqlJs, { type Database } from "sql.js";
+import fs from "node:fs";
+import path from "node:path";
+
+let database: Database | null = null;
+const dbPath = path.join(process.cwd(), "nippo.db");
+
+export async function getDb(): Promise<Database> {
+  if (database) return database;
+
+  const wasmPath = path.join(process.cwd(), "node_modules/sql.js/dist/sql-wasm.wasm");
+  const SQL = await initSqlJs({ locateFile: () => wasmPath });
+
+  database = fs.existsSync(dbPath)
+    ? new SQL.Database(fs.readFileSync(dbPath))
+    : new SQL.Database();
+
+  database.run("PRAGMA foreign_keys = ON;");
+  database.run(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS daily_reports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      target_date TEXT NOT NULL,
+      submit_date TEXT,
+      reflection TEXT DEFAULT '',
+      late_early_out_minutes INTEGER NOT NULL DEFAULT 0,
+      report_status TEXT NOT NULL DEFAULT 'draft',
+      plan_status TEXT NOT NULL DEFAULT 'draft',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      UNIQUE (user_id, target_date)
+    );
+    CREATE TABLE IF NOT EXISTS report_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      daily_report_id INTEGER NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      category TEXT NOT NULL,
+      content TEXT NOT NULL,
+      is_completed INTEGER NOT NULL DEFAULT 0,
+      deliverable TEXT DEFAULT '',
+      issue_and_action TEXT DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 1,
+      FOREIGN KEY (daily_report_id) REFERENCES daily_reports(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS plan_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      daily_report_id INTEGER NOT NULL,
+      time_slot INTEGER NOT NULL,
+      category TEXT NOT NULL,
+      task_name TEXT NOT NULL,
+      estimated_minutes INTEGER NOT NULL DEFAULT 15,
+      deadline TEXT DEFAULT '',
+      remarks TEXT DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 1,
+      FOREIGN KEY (daily_report_id) REFERENCES daily_reports(id) ON DELETE CASCADE
+    );
+  `);
+
+  const users = database.exec("SELECT COUNT(*) FROM users");
+  const userCount = Number(users[0]?.values[0]?.[0] ?? 0);
+  if (userCount === 0) {
+    database.run("INSERT INTO users (name) VALUES ('山田 太郎'), ('佐藤 花子'), ('鈴木 一郎')");
+    saveDb(database);
+  }
+  return database;
+}
+
+export function saveDb(db: Database): void {
+  fs.writeFileSync(dbPath, Buffer.from(db.export()));
+}
