@@ -279,8 +279,10 @@ export default function BusinessPlanForm({
       <div className="no-print mx-auto mb-5 flex max-w-6xl items-center justify-between gap-4">
         <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
         <div className="flex gap-2">
-          <button type="button" onClick={() => window.print()}
-            className="rounded-lg border bg-white px-4 py-2 text-sm">印刷する</button>
+          <button type="button" onClick={exportExcel} disabled={exporting || loadingCurrent}
+            className="rounded-lg border bg-white px-4 py-2 text-sm disabled:opacity-50">
+            {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
+          </button>
         </div>
       </div>
 
@@ -533,8 +535,10 @@ export default function BusinessPlanForm({
 
           <div className="no-print flex flex-wrap justify-end gap-3 pb-8">
             <Link href="/" className="rounded-lg border bg-white px-4 py-2">キャンセル</Link>
-            <button type="button" onClick={() => window.print()}
-              className="rounded-lg border bg-white px-4 py-2">印刷プレビュー</button>
+            <button type="button" onClick={exportExcel} disabled={exporting || loadingCurrent}
+              className="rounded-lg border bg-white px-4 py-2 disabled:opacity-50">
+              {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
+            </button>
             <button type="submit" disabled={saving || loadingCurrent || users.length === 0}
               className="rounded-lg bg-slate-900 px-5 py-2 font-semibold text-white disabled:opacity-50">
               {saving ? "保存中..." : "業務計画を保存"}
