@@ -29,6 +29,12 @@ body {
     font-size: 10pt;
   }
 
+  main {
+    min-height: 0 !important;
+    background: #fff !important;
+    padding: 0 !important;
+  }
+
   .no-print {
     display: none !important;
   }
@@ -38,6 +44,7 @@ body {
   }
 
   .plan-print {
+    margin: 0 !important;
     color: #000;
     font-family: Arial, "Yu Gothic", sans-serif;
   }
