@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { calculateSummary, formatMinutes, validateDailyReport } from "@/lib/report-calculations";
+import { calculateSummary, formatMinutes, timeToMinutes, validateDailyReport } from "@/lib/report-calculations";
 import {
   WORK_CATEGORIES,
   type DailyReportInput,
@@ -29,6 +29,13 @@ function today(): string {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
+function getWorkDuration(startTime: string, endTime: string): string {
+  const start = timeToMinutes(startTime);
+  const end = timeToMinutes(endTime);
+  if (start === null || end === null || end <= start) return "";
+  return formatMinutes(end - start);
+}
+
 export default function DailyReportForm({ users }: { users: UserOption[] }) {
   const router = useRouter();
   const [form, setForm] = useState<DailyReportInput>(() => ({
@@ -44,6 +51,12 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
     () => calculateSummary(form.items, form.lateEarlyOutMinutes),
     [form.items, form.lateEarlyOutMinutes]
   );
+  const printRows = Array.from(
+    { length: Math.max(27, form.items.length) },
+    (_, index) => form.items[index] ?? null
+  );
+  const [dateYear, dateMonth, dateDay] = form.targetDate.split("-");
+  const userName = users.find((user) => user.id === form.userId)?.name ?? "";
 
   function updateRow(id: string, changes: Partial<WorkRow>) {
     setForm((current) => ({
@@ -88,21 +101,26 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
       <div className="mx-auto max-w-5xl">
-        <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
-        <h1 className="mb-2 mt-3 text-2xl font-bold">作業日報入力</h1>
-        <p className="mb-6 text-sm text-slate-500">入力内容は保存前とAPI側の両方で確認します。</p>
+        <div className="no-print mb-4 flex items-center justify-between gap-4">
+          <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
+          <button type="button" onClick={() => window.print()}
+            className="rounded-lg border bg-white px-4 py-2 text-sm">印刷する</button>
+        </div>
+        <h1 className="no-print mb-2 mt-3 text-2xl font-bold">作業日報入力</h1>
+        <p className="no-print mb-6 text-sm text-slate-500">入力内容は保存前とAPI側の両方で確認します。</p>
 
         {errors.length > 0 && (
-          <div role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <div role="alert" className="no-print mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
             <p className="mb-2 font-semibold">入力内容を確認してください。</p>
             <ul className="list-inside list-disc">{errors.map((error, i) => <li key={i}>{error}</li>)}</ul>
           </div>
         )}
 
         {users.length === 0 ? (
-          <p className="rounded-lg bg-white p-5 text-amber-800">社員情報がありません。usersテーブルに社員を登録してください。</p>
+          <p className="no-print rounded-lg bg-white p-5 text-amber-800">社員情報がありません。usersテーブルに社員を登録してください。</p>
         ) : (
-          <form onSubmit={submit} className="space-y-5">
+          <>
+          <form onSubmit={submit} className="no-print space-y-5">
             <section className="grid gap-4 rounded-xl border bg-white p-5 sm:grid-cols-2">
               <label className="text-sm font-medium">
                 作成日 *
@@ -209,6 +227,81 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
               </button>
             </div>
           </form>
+          <section className="print-only daily-paper" aria-label="原紙形式の日報">
+            <div className="daily-paper-date">
+              <span>作成年月日</span>
+              <span>{dateYear}年</span>
+              <span>{dateMonth}月</span>
+              <span>{dateDay}日</span>
+            </div>
+            <div className="daily-paper-title-line">
+              <h2>作 業 日 報</h2>
+              <p>氏　名　{userName}</p>
+            </div>
+            <table className="daily-paper-grid">
+              <colgroup>
+                {Array.from({ length: 28 }, (_, index) => (
+                  <col
+                    key={index}
+                    style={{
+                      width: index === 0 ? "3.723%" : index === 14 ? "3.983%" : "3.55%",
+                    }}
+                  />
+                ))}
+              </colgroup>
+              <thead>
+                <tr>
+                  <th colSpan={2}>作 業 時 間</th>
+                  <th colSpan={4}>作 業 分 類</th>
+                  <th colSpan={4}>作 業 内 容</th>
+                  <th colSpan={2}>作 業 時 間</th>
+                  <th>完or未</th>
+                  <th colSpan={2}>成 果 物</th>
+                  <th colSpan={5}>問 題 点 と 対 策</th>
+                  <th colSpan={8}>一 日 の 反 省 及 び 所 感</th>
+                </tr>
+              </thead>
+              <tbody>
+                {printRows.map((row, index) => (
+                  <tr className="daily-paper-body-row" key={row?.id ?? `empty-${index}`}>
+                    <td colSpan={2}>{row ? `${row.startTime} ～ ${row.endTime}` : ""}</td>
+                    <td colSpan={4}>{row?.category ?? ""}</td>
+                    <td colSpan={4}>{row?.content ?? ""}</td>
+                    <td colSpan={2}>{row ? getWorkDuration(row.startTime, row.endTime) : ""}</td>
+                    <td></td>
+                    <td colSpan={2}>{row?.deliverable ?? ""}</td>
+                    <td colSpan={5}>{row?.issueAndAction ?? ""}</td>
+                    {index === 0 && (
+                      <td colSpan={8} rowSpan={printRows.length} className="daily-paper-reflection">
+                        {form.reflection}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="daily-paper-summary">
+              <div><span>作業時間計</span><strong>{formatMinutes(summary.workMinutes)}</strong></div>
+              <div><span>早・残業時間</span><strong>{formatMinutes(summary.earlyOvertimeMinutes)}</strong></div>
+              <div><span>遅・早・外時間</span><strong>{formatMinutes(form.lateEarlyOutMinutes)}</strong></div>
+              <div><span>作業正味時間</span><strong>{formatMinutes(summary.netWorkMinutes)}</strong></div>
+              <div><span>アイドル時間</span><strong>{formatMinutes(summary.idleMinutes)}</strong></div>
+            </div>
+            <div className="daily-paper-detail-title">作業内容・時間詳細</div>
+            <table className="daily-paper-detail-grid">
+              <tbody>
+                <tr>
+                  <th>計</th><th>時間</th><th>分</th>
+                  <th>計</th><th>時間</th><th>分</th>
+                  <th>計</th><th>時間</th><th>分</th>
+                </tr>
+                <tr>
+                  {Array.from({ length: 9 }, (_, index) => <td key={index}></td>)}
+                </tr>
+              </tbody>
+            </table>
+          </section>
+          </>
         )}
       </div>
     </main>
