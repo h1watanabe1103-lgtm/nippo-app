@@ -121,7 +121,7 @@ body {
   }
 
   .daily-paper-grid thead th {
-    height: 7mm;
+    height: 5.3mm;
     text-align: center;
     font-weight: 700;
   }
@@ -130,8 +130,18 @@ body {
     height: 4.4mm;
   }
 
-  .daily-paper-body-row:nth-child(4n) {
-    height: 6mm;
+  .daily-paper-body-row:nth-child(4),
+  .daily-paper-body-row:nth-child(7),
+  .daily-paper-body-row:nth-child(11),
+  .daily-paper-body-row:nth-child(13),
+  .daily-paper-body-row:nth-child(15),
+  .daily-paper-body-row:nth-child(17),
+  .daily-paper-body-row:nth-child(19) {
+    height: 7.94mm;
+  }
+
+  .daily-paper-body-row:last-child {
+    height: 4.76mm;
   }
 
   .daily-paper-reflection {
