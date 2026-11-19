@@ -141,8 +141,9 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
             <section className="rounded-xl border bg-white p-5">
               <div className="mb-4 flex items-center justify-between gap-3">
                 <h2 className="font-semibold">作業行</h2>
-                <button type="button" onClick={() => setForm((v) => ({ ...v, items: [...v.items, newRow()] }))}
-                  className="rounded bg-blue-50 px-3 py-2 text-sm text-blue-700">＋ 作業行を追加</button>
+                <button type="button" disabled={form.items.length >= 27}
+                  onClick={() => setForm((v) => ({ ...v, items: [...v.items, newRow()] }))}
+                  className="rounded bg-blue-50 px-3 py-2 text-sm text-blue-700 disabled:opacity-40">＋ 作業行を追加（最大27行）</button>
               </div>
               <div className="space-y-4">
                 {form.items.map((row, index) => (
