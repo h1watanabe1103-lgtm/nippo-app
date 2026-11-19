@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
+import OriginalExcelExportButton from "@/components/original-excel-export-button";
 import { useRouter } from "next/navigation";
 import { countPlanMinutes, minutesToLabel, validateBusinessPlan } from "@/lib/business-plan";
 import {
@@ -249,8 +250,7 @@ export default function BusinessPlanForm({
       <div className="no-print mx-auto mb-5 flex max-w-6xl items-center justify-between gap-4">
         <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
         <div className="flex gap-2">
-          <button type="button" onClick={() => window.print()}
-            className="rounded-lg border bg-white px-4 py-2 text-sm">印刷する</button>
+          <OriginalExcelExportButton kind="plan" payload={form} userName={users.find((user) => user.id === form.userId)?.name ?? ""} />
         </div>
       </div>
 
