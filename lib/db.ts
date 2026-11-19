@@ -63,10 +63,30 @@ export async function getDb(): Promise<Database> {
     );
   `);
 
+  // 既存のDBを消さずに、業務計画書で使用するKPI列を追加します。
+  const dailyReportColumns = database.exec("PRAGMA table_info(daily_reports)")[0]?.values ?? [];
+  const columnNames = new Set(dailyReportColumns.map((row) => String(row[1])));
+  let schemaChanged = false;
+
+  if (!columnNames.has("proposal_count")) {
+    database.run("ALTER TABLE daily_reports ADD COLUMN proposal_count INTEGER NOT NULL DEFAULT 0");
+    schemaChanged = true;
+  }
+  if (!columnNames.has("result_check_count")) {
+    database.run("ALTER TABLE daily_reports ADD COLUMN result_check_count INTEGER NOT NULL DEFAULT 0");
+    schemaChanged = true;
+  }
+  if (!columnNames.has("priority_response")) {
+    database.run("ALTER TABLE daily_reports ADD COLUMN priority_response TEXT NOT NULL DEFAULT ''");
+    schemaChanged = true;
+  }
+
   const users = database.exec("SELECT COUNT(*) FROM users");
   const userCount = Number(users[0]?.values[0]?.[0] ?? 0);
   if (userCount === 0) {
     database.run("INSERT INTO users (name) VALUES ('山田 太郎'), ('佐藤 花子'), ('鈴木 一郎')");
+    saveDb(database);
+  } else if (schemaChanged) {
     saveDb(database);
   }
   return database;
