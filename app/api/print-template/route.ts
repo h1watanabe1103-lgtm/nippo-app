@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { calculateSummary } from "@/lib/report-calculations";
+import { calculateSummary, formatMinutes } from "@/lib/report-calculations";
 import type { DailyReportInput } from "@/types/daily-report";
 import { PLAN_TIME_BANDS, type BusinessPlanInput, type PlanTimeBandId } from "@/types/business-plan";
 
@@ -82,7 +82,9 @@ function fillDaily(workbook: ExcelJS.Workbook, payload: DailyReportInput, userNa
     const [endHour, endMinute] = item.endTime.split(":");
     sheet.getCell(`C${row}`).value = item.category;
     sheet.getCell(`G${row}`).value = item.content;
-    sheet.getCell(`K${row}`).value = `${startHour}:${startMinute}〜${endHour}:${endMinute}`;
+    const startTotal = hour * 60 + minute;
+    const [endHour, endMinute] = item.endTime.split(":").map(Number);
+    sheet.getCell(`K${row}`).value = formatMinutes(endHour * 60 + endMinute - startTotal);
     sheet.getCell(`N${row}`).value = item.deliverable;
     sheet.getCell(`P${row}`).value = item.issueAndAction;
   }
@@ -157,10 +159,10 @@ export async function POST(request: Request) {
   if (!parsed) return Response.json({ error: "出力データの形式が正しくありません。" }, { status: 400 });
 
   try {
-    const templatePath = path.join(process.cwd(), "public", "templates", "print-template.xlsx.base64");
-    const encodedTemplate = await readFile(templatePath, "utf8");
+    const templatePath = path.join(process.cwd(), "public", "templates", "print-template.xlsx");
+    const template = await readFile(templatePath);
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(Buffer.from(encodedTemplate.trim(), "base64"));
+    await workbook.xlsx.load(template);
 
     if (parsed.kind === "daily") fillDaily(workbook, parsed.payload, parsed.userName);
     else fillPlan(workbook, parsed.payload, parsed.userName);
