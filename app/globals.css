@@ -349,3 +349,9 @@ body {
     border: 0;
   }
 }
+
+
+/* 印刷はブラウザーで再構成せず、原紙Excelを出力して行います。 */
+@media print {
+  .print-only { display: none !important; }
+}
