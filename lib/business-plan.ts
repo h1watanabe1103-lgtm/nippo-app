@@ -2,13 +2,7 @@ import {
   PLAN_CATEGORIES,
   PLAN_TIME_BANDS,
   type BusinessPlanInput,
-  type PlanTaskInput,
-  type PlanTimeBandId,
 } from "@/types/business-plan";
-
-export function emptyPlanTasks(): Record<PlanTimeBandId, PlanTaskInput[]> {
-  return { 1: [], 2: [], 3: [] };
-}
 
 export function minutesToLabel(minutes: number): string {
   const hours = Math.floor(minutes / 60);
