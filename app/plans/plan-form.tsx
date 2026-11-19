@@ -1,0 +1,461 @@
+"use client";
+
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { countPlanMinutes, minutesToLabel, validateBusinessPlan } from "@/lib/business-plan";
+import {
+  PLAN_CATEGORIES,
+  PLAN_TIME_BANDS,
+  type BusinessPlanInput,
+  type BusinessPlanUser,
+  type PlanTaskInput,
+  type PlanTimeBandId,
+} from "@/types/business-plan";
+
+function newTask(): PlanTaskInput {
+  return {
+    id: `plan-row-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    category: "",
+    taskName: "",
+    estimatedMinutes: null,
+    deadline: "",
+    remarks: "",
+  };
+}
+
+function blankSlots(): BusinessPlanInput["slots"] {
+  return { 1: [newTask()], 2: [newTask()], 3: [newTask()] };
+}
+
+function hasTaskValue(task: PlanTaskInput): boolean {
+  return Boolean(task.category || task.taskName.trim() || task.estimatedMinutes !== null ||
+    task.deadline.trim() || task.remarks.trim());
+}
+
+export default function BusinessPlanForm({
+  users,
+  initialDate,
+}: {
+  users: BusinessPlanUser[];
+  initialDate: string;
+}) {
+  const router = useRouter();
+  const [form, setForm] = useState<BusinessPlanInput>(() => ({
+    targetDate: initialDate,
+    userId: users[0]?.id ?? 0,
+    proposalCount: 0,
+    resultCheckCount: 0,
+    priorityResponse: "",
+    slots: blankSlots(),
+  }));
+  const [errors, setErrors] = useState<string[]>([]);
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [loadingCurrent, setLoadingCurrent] = useState(false);
+
+  const totalMinutes = useMemo(() => countPlanMinutes(form.slots), [form.slots]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadCurrentPlan() {
+      if (!form.targetDate || !form.userId) return;
+      setLoadingCurrent(true);
+      try {
+        const params = new URLSearchParams({
+          date: form.targetDate,
+          userId: String(form.userId),
+        });
+        const response = await fetch(`/api/plans?${params.toString()}`);
+        const result = await response.json() as {
+          plan?: {
+            proposalCount: number;
+            resultCheckCount: number;
+            priorityResponse: string;
+            slots: BusinessPlanInput["slots"];
+          } | null;
+          error?: string;
+        };
+        if (!active) return;
+        if (!response.ok) {
+          setMessage(result.error ?? "保存済み計画を読み込めませんでした。");
+        } else if (result.plan) {
+          setForm((current) => ({
+            ...current,
+            proposalCount: result.plan!.proposalCount,
+            resultCheckCount: result.plan!.resultCheckCount,
+            priorityResponse: result.plan!.priorityResponse,
+            slots: normalizeSlots(result.plan!.slots),
+          }));
+          setMessage("保存済みの計画を読み込みました。");
+        } else {
+          setForm((current) => ({
+            ...current,
+            proposalCount: 0,
+            resultCheckCount: 0,
+            priorityResponse: "",
+            slots: blankSlots(),
+          }));
+          setMessage("");
+        }
+      } catch {
+        if (active) setMessage("保存済み計画の読み込みに失敗しました。");
+      } finally {
+        if (active) setLoadingCurrent(false);
+      }
+    }
+    void loadCurrentPlan();
+    return () => { active = false; };
+  }, [form.targetDate, form.userId]);
+
+  function normalizeSlots(slots: BusinessPlanInput["slots"]): BusinessPlanInput["slots"] {
+    return {
+      1: slots[1].map((row) => ({ ...row, id: newTask().id })),
+      2: slots[2].map((row) => ({ ...row, id: newTask().id })),
+      3: slots[3].map((row) => ({ ...row, id: newTask().id })),
+    };
+  }
+
+  function updateField<K extends keyof BusinessPlanInput>(key: K, value: BusinessPlanInput[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function updateTask(bandId: PlanTimeBandId, taskId: string, changes: Partial<PlanTaskInput>) {
+    setForm((current) => ({
+      ...current,
+      slots: {
+        ...current.slots,
+        [bandId]: current.slots[bandId].map((task) =>
+          task.id === taskId ? { ...task, ...changes } : task
+        ),
+      },
+    }));
+  }
+
+  function addTask(bandId: PlanTimeBandId) {
+    setForm((current) => {
+      if (current.slots[bandId].length >= 6) return current;
+      return {
+        ...current,
+        slots: {
+          ...current.slots,
+          [bandId]: [...current.slots[bandId], newTask()],
+        },
+      };
+    });
+  }
+
+  function removeTask(bandId: PlanTimeBandId, taskId: string) {
+    setForm((current) => {
+      const nextRows = current.slots[bandId].filter((task) => task.id !== taskId);
+      return {
+        ...current,
+        slots: {
+          ...current.slots,
+          [bandId]: nextRows.length > 0 ? nextRows : [newTask()],
+        },
+      };
+    });
+  }
+
+  async function copyPreviousDay() {
+    if (!form.targetDate || !form.userId) {
+      setMessage("提出日と氏名を選択してください。");
+      return;
+    }
+    setCopying(true);
+    setMessage("");
+    try {
+      const params = new URLSearchParams({
+        date: form.targetDate,
+        userId: String(form.userId),
+        source: "previous",
+      });
+      const response = await fetch(`/api/plans?${params.toString()}`);
+      const result = await response.json() as {
+        plan?: {
+          targetDate: string;
+          proposalCount: number;
+          resultCheckCount: number;
+          priorityResponse: string;
+          slots: BusinessPlanInput["slots"];
+        } | null;
+        sourceDate?: string;
+        error?: string;
+      };
+      if (!response.ok) {
+        setMessage(result.error ?? "前日の計画を取得できませんでした。");
+      } else if (!result.plan) {
+        setMessage(`${result.sourceDate ?? "前日"}の計画が見つかりませんでした。`);
+      } else {
+        setForm((current) => ({
+          ...current,
+          proposalCount: result.plan!.proposalCount,
+          resultCheckCount: result.plan!.resultCheckCount,
+          priorityResponse: result.plan!.priorityResponse,
+          slots: normalizeSlots(result.plan!.slots),
+        }));
+        setMessage(`${result.sourceDate}の計画を複製しました。提出日を確認して保存してください。`);
+      }
+    } catch {
+      setMessage("前日の計画の複製に失敗しました。");
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  async function savePlan(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validationErrors = validateBusinessPlan(form);
+    if (validationErrors.length > 0) {
+      setErrors(validationErrors);
+      setMessage("");
+      return;
+    }
+
+    setErrors([]);
+    setSaving(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const result = await response.json() as { message?: string; error?: string; errors?: string[] };
+      if (!response.ok) {
+        setErrors(result.errors ?? [result.error ?? "業務計画を保存できませんでした。"]);
+        return;
+      }
+      setMessage(result.message ?? "業務計画を保存しました。");
+      router.refresh();
+    } catch {
+      setErrors(["サーバーに接続できませんでした。"]);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
+      <div className="no-print mx-auto mb-5 flex max-w-6xl items-center justify-between gap-4">
+        <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => window.print()}
+            className="rounded-lg border bg-white px-4 py-2 text-sm">印刷する</button>
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-6xl">
+        <header className="mb-6">
+          <p className="text-sm font-semibold text-emerald-700">業務計画書</p>
+          <h1 className="mt-1 text-2xl font-bold">業務計画書の入力</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            3つの時間帯に分けて予定を入力します。各時間帯は最大6行です。
+          </p>
+        </header>
+
+        {errors.length > 0 && (
+          <div role="alert" className="no-print mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            <p className="mb-2 font-semibold">入力内容を確認してください。</p>
+            <ul className="list-inside list-disc">{errors.map((error, index) => <li key={index}>{error}</li>)}</ul>
+          </div>
+        )}
+        {message && (
+          <p role="status" className="no-print mb-5 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+            {loadingCurrent ? "保存済み計画を確認しています..." : message}
+          </p>
+        )}
+
+        <form onSubmit={savePlan} className="space-y-5">
+          <section className="grid gap-4 rounded-xl border bg-white p-5 sm:grid-cols-2">
+            <label className="text-sm font-medium">
+              提出日 *
+              <input type="date" required value={form.targetDate}
+                onChange={(event) => updateField("targetDate", event.target.value)}
+                className="mt-1 block w-full rounded border p-2" />
+            </label>
+            <label className="text-sm font-medium">
+              氏名 *
+              <select required value={form.userId}
+                onChange={(event) => updateField("userId", Number(event.target.value))}
+                className="mt-1 block w-full rounded border p-2">
+                {users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
+              </select>
+            </label>
+          </section>
+
+          <section className="rounded-xl border bg-white p-5">
+            <h2 className="mb-3 font-semibold">KPI</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="text-sm">
+                提案数
+                <input type="number" min="0" step="1" value={form.proposalCount}
+                  onChange={(event) => updateField("proposalCount", Math.max(0, Number(event.target.value) || 0))}
+                  className="mt-1 block w-full rounded border p-2" />
+              </label>
+              <label className="text-sm">
+                結果確認数
+                <input type="number" min="0" step="1" value={form.resultCheckCount}
+                  onChange={(event) => updateField("resultCheckCount", Math.max(0, Number(event.target.value) || 0))}
+                  className="mt-1 block w-full rounded border p-2" />
+              </label>
+              <label className="text-sm sm:col-span-2">
+                優先対応
+                <textarea rows={2} value={form.priorityResponse}
+                  onChange={(event) => updateField("priorityResponse", event.target.value)}
+                  placeholder="優先して対応する内容"
+                  className="mt-1 block w-full rounded border p-2" />
+              </label>
+            </div>
+          </section>
+
+          <div className="no-print flex flex-wrap items-center justify-between gap-3">
+            <button type="button" onClick={copyPreviousDay} disabled={copying || loadingCurrent}
+              className="rounded-lg border border-emerald-700 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 disabled:opacity-50">
+              {copying ? "前日の計画を取得中..." : "前日の計画を複製"}
+            </button>
+            <p className="text-sm text-slate-600">複製後は提出日を確認してから保存してください。</p>
+          </div>
+
+          {PLAN_TIME_BANDS.map((band) => (
+            <section key={band.id} className="rounded-xl border bg-white p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-semibold">{band.label}（{band.start}〜{band.end}）</h2>
+                  <p className="text-xs text-slate-500">{form.slots[band.id].length}/6行</p>
+                </div>
+                <button type="button" onClick={() => addTask(band.id)}
+                  disabled={form.slots[band.id].length >= 6}
+                  className="no-print rounded bg-emerald-50 px-3 py-2 text-sm text-emerald-800 disabled:cursor-not-allowed disabled:opacity-40">
+                  ＋ 行を追加
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {form.slots[band.id].map((task, index) => (
+                  <div key={task.id} className="rounded-lg border bg-slate-50 p-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-sm font-semibold">作業 {index + 1}</span>
+                      <button type="button" onClick={() => removeTask(band.id, task.id)}
+                        className="no-print text-sm text-red-600">削除</button>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                      <label className="text-sm">
+                        作業分類
+                        <select value={task.category}
+                          onChange={(event) => updateTask(band.id, task.id, { category: event.target.value as PlanTaskInput["category"] })}
+                          className="mt-1 block w-full rounded border bg-white p-2">
+                          <option value="">選択してください</option>
+                          {PLAN_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-sm lg:col-span-1">
+                        作業名
+                        <input type="text" maxLength={200} value={task.taskName}
+                          onChange={(event) => updateTask(band.id, task.id, { taskName: event.target.value })}
+                          className="mt-1 block w-full rounded border bg-white p-2" />
+                      </label>
+                      <label className="text-sm">
+                        所要時間（分）
+                        <input type="number" min="0" step="5"
+                          value={task.estimatedMinutes ?? ""}
+                          onChange={(event) => updateTask(band.id, task.id, {
+                            estimatedMinutes: event.target.value === "" ? null : Math.max(0, Number(event.target.value) || 0),
+                          })}
+                          className="mt-1 block w-full rounded border bg-white p-2" />
+                      </label>
+                      <label className="text-sm">
+                        納期
+                        <input type="text" maxLength={100} value={task.deadline}
+                          placeholder="例：11/20"
+                          onChange={(event) => updateTask(band.id, task.id, { deadline: event.target.value })}
+                          className="mt-1 block w-full rounded border bg-white p-2" />
+                      </label>
+                      <label className="text-sm">
+                        備考
+                        <input type="text" maxLength={1000} value={task.remarks}
+                          onChange={(event) => updateTask(band.id, task.id, { remarks: event.target.value })}
+                          className="mt-1 block w-full rounded border bg-white p-2" />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+
+          <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm text-emerald-900">所要時間の合計</p>
+                <p className="text-2xl font-bold text-emerald-950">{minutesToLabel(totalMinutes)}</p>
+              </div>
+              <div className="text-right text-xs text-emerald-900">
+                {PLAN_TIME_BANDS.map((band) => (
+                  <p key={band.id}>{band.label}：{minutesToLabel(form.slots[band.id].reduce((sum, row) => sum + (row.estimatedMinutes ?? 0), 0))}</p>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <section className="print-only plan-print">
+            <h1>業務計画書</h1>
+            <p>提出日：{form.targetDate}　　氏名：{users.find((user) => user.id === form.userId)?.name ?? ""}</p>
+            <table className="plan-print-kpi">
+              <tbody>
+                <tr><th>KPI 提案数</th><td>{form.proposalCount}</td><th>結果確認数</th><td>{form.resultCheckCount}</td></tr>
+                <tr><th>優先対応</th><td colSpan={3}>{form.priorityResponse}</td></tr>
+              </tbody>
+            </table>
+            {PLAN_TIME_BANDS.map((band) => {
+              const rows = form.slots[band.id];
+              const printableRows: Array<PlanTaskInput | null> = [
+                ...rows,
+                ...Array.from({ length: Math.max(0, 6 - rows.length) }, () => null),
+              ];
+              return (
+                <section className="plan-print-band" key={band.id}>
+                  <h2>{band.label}（{band.start}〜{band.end}）</h2>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>作業分類</th><th>作業名</th><th>所要時間（分）</th>
+                        <th>納期</th><th>備考</th><th>実績工数（記入欄）</th><th>完了有無</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {printableRows.map((task, index) => (
+                        <tr key={`print-${band.id}-${index}`}>
+                          <td>{task?.category ?? ""}</td>
+                          <td>{task?.taskName ?? ""}</td>
+                          <td>{task?.estimatedMinutes ?? ""}</td>
+                          <td>{task?.deadline ?? ""}</td>
+                          <td>{task?.remarks ?? ""}</td>
+                          <td className="actual-entry"></td>
+                          <td className="actual-entry"></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </section>
+              );
+            })}
+            <p className="plan-print-total">所要時間の合計：{minutesToLabel(totalMinutes)}</p>
+          </section>
+
+          <div className="no-print flex flex-wrap justify-end gap-3 pb-8">
+            <Link href="/" className="rounded-lg border bg-white px-4 py-2">キャンセル</Link>
+            <button type="button" onClick={() => window.print()}
+              className="rounded-lg border bg-white px-4 py-2">印刷プレビュー</button>
+            <button type="submit" disabled={saving || users.length === 0}
+              className="rounded-lg bg-slate-900 px-5 py-2 font-semibold text-white disabled:opacity-50">
+              {saving ? "保存中..." : "業務計画を保存"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </main>
+  );
+}
