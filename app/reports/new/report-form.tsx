@@ -132,8 +132,10 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
       <div className="mx-auto max-w-5xl">
         <div className="no-print mb-4 flex items-center justify-between gap-4">
           <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
-          <button type="button" onClick={() => window.print()}
-            className="rounded-lg border bg-white px-4 py-2 text-sm">印刷する</button>
+          <button type="button" onClick={exportExcel} disabled={exporting || loadingCurrent}
+            className="rounded-lg border bg-white px-4 py-2 text-sm disabled:opacity-50">
+            {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
+          </button>
         </div>
         <h1 className="no-print mb-2 mt-3 text-2xl font-bold">作業日報入力</h1>
         <p className="no-print mb-6 text-sm text-slate-500">入力内容は保存前とAPI側の両方で確認します。</p>
