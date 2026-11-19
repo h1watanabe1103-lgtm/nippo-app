@@ -132,7 +132,7 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
       <div className="mx-auto max-w-5xl">
         <div className="no-print mb-4 flex items-center justify-between gap-4">
           <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
-          <button type="button" onClick={exportExcel} disabled={exporting || loadingCurrent}
+          <button type="button" onClick={exportExcel} disabled={exporting}
             className="rounded-lg border bg-white px-4 py-2 text-sm disabled:opacity-50">
             {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
           </button>
