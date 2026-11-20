@@ -331,7 +331,7 @@ function dateParts(date: string) {
   return { year, month, day };
 }
 
-export async function createDailyReportExcel(input: DailyReportInput, userName: string): Promise<Buffer> {
+function buildDailyReportCells(input: DailyReportInput, userName: string): {\n  cells: Record<string, CellValue>;\n  activityRanges: DailyActivityRange[];\n} {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
     X1: year, Z1: month, AB1: day,
@@ -378,17 +378,26 @@ export async function createDailyReportExcel(input: DailyReportInput, userName: 
     AB74: summary.idleMinutes,
   });
 
+  return { cells, activityRanges };
+}
+
+export async function createDailyReportExcel(input: DailyReportInput, userName: string): Promise<Buffer> {
+  const daily = buildDailyReportCells(input, userName);
   return applyTemplate(
-    { "xl/worksheets/sheet1.xml": cells },
-    { dailyActivityRanges: activityRanges }
+    { "xl/worksheets/sheet1.xml": daily.cells },
+    { dailyActivityRanges: daily.activityRanges }
   );
 }
 
-export async function createBusinessPlanExcel(input: BusinessPlanInput, userName: string): Promise<Buffer> {
+export async function createBusinessPlanExcel(
+  input: BusinessPlanInput,
+  userName: string,
+  dailyReport?: DailyReportInput
+): Promise<Buffer> {
   // 提出日は記入日、本文の日付は翌営業日として別々に出力します。
   const { year, month, day } = dateParts(input.targetDate);
   const plannedDate = dateParts(getNextJapaneseBusinessDay(input.targetDate));
-  const cells: Record<string, CellValue> = {
+  const planCells: Record<string, CellValue> = {
     G3: `：　${year}年　${month}月　${day}日`, G4: userName,
     B5: `${plannedDate.month}月  ${plannedDate.day}日に行なう業務です`,
     D28: minutesToLabel(countPlanMinutes(input.slots)),
@@ -398,12 +407,24 @@ export async function createBusinessPlanExcel(input: BusinessPlanInput, userName
   for (const bandId of [1, 2, 3] as const) {
     input.slots[bandId].slice(0, 6).forEach((task, index) => {
       const row = sectionRows[bandId] + index;
-      cells[`B${row}`] = task.category;
-      cells[`C${row}`] = task.taskName;
-      cells[`D${row}`] = task.estimatedMinutes === null ? "" : minutesToLabel(task.estimatedMinutes);
-      cells[`F${row}`] = task.deadline;
-      cells[`G${row}`] = task.remarks;
+      planCells[`B${row}`] = task.category;
+      planCells[`C${row}`] = task.taskName;
+      planCells[`D${row}`] = task.estimatedMinutes === null ? "" : minutesToLabel(task.estimatedMinutes);
+      planCells[`F${row}`] = task.deadline;
+      planCells[`G${row}`] = task.remarks;
     });
   }
-  return applyTemplate({ "xl/worksheets/sheet2.xml": cells });
+
+  const sheetUpdates: Record<string, Record<string, CellValue>> = {
+    "xl/worksheets/sheet2.xml": planCells,
+  };
+  if (dailyReport) {
+    // 計画対象日・同じ社員の日報があるときは、同じブックの日報シートにも反映します。
+    const daily = buildDailyReportCells(dailyReport, userName);
+    sheetUpdates["xl/worksheets/sheet1.xml"] = daily.cells;
+    return applyTemplate(sheetUpdates, { dailyActivityRanges: daily.activityRanges });
+  }
+
+  // 日報が未登録なら、日報シートには触れず業務計画書だけを出力します。
+  return applyTemplate(sheetUpdates);
 }
