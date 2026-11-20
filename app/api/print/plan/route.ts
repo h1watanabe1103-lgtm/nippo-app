@@ -31,7 +31,7 @@ function isBusinessPlanInput(value: unknown): value is BusinessPlanInput {
 }
 
 function safeFilenamePart(value: string): string {
-  return value.replace(/[\\\\/:*?"<>|]/g, "").replace(/\\s+/g, "");
+  return value.replace(/[<>:"|?*\/\\]/g, "").replace(/\s+/g, "");
 }
 
 export async function POST(request: Request) {
