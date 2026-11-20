@@ -1,6 +1,8 @@
 import { getDb } from "@/lib/db";
 import { validateBusinessPlan } from "@/lib/business-plan";
 import { createBusinessPlanExcel } from "@/lib/excel-print";
+import { getNextJapaneseBusinessDay } from "@/lib/japanese-business-day";
+import type { DailyReportInput } from "@/types/daily-report";
 import type { BusinessPlanInput } from "@/types/business-plan";
 
 export const runtime = "nodejs";
@@ -59,7 +61,56 @@ export async function POST(request: Request) {
     }
     if (!userName) return Response.json({ error: "選択された社員が見つかりません。" }, { status: 404 });
 
-    const file = await createBusinessPlanExcel(body, userName);
+    // 計画対象日（翌営業日）に同じ社員の日報が存在するか確認します。
+    const plannedDate = getNextJapaneseBusinessDay(body.targetDate);
+    const reportStatement = db.prepare(`
+      SELECT id, reflection, late_early_out_minutes
+      FROM daily_reports
+      WHERE user_id = ? AND target_date = ?
+    `);
+    let dailyReport: DailyReportInput | undefined;
+    try {
+      reportStatement.bind([body.userId, plannedDate]);
+      if (reportStatement.step()) {
+        const savedReport = reportStatement.getAsObject();
+        const reportId = Number(savedReport.id);
+        const itemStatement = db.prepare(`
+          SELECT id, start_time, end_time, category, content, deliverable, issue_and_action
+          FROM report_items
+          WHERE daily_report_id = ?
+          ORDER BY sort_order, id
+        `);
+        const items: DailyReportInput["items"] = [];
+        try {
+          itemStatement.bind([reportId]);
+          while (itemStatement.step()) {
+            const item = itemStatement.getAsObject();
+            items.push({
+              id: String(item.id),
+              startTime: String(item.start_time),
+              endTime: String(item.end_time),
+              category: String(item.category) as DailyReportInput["items"][number]["category"],
+              content: String(item.content ?? ""),
+              deliverable: String(item.deliverable ?? ""),
+              issueAndAction: String(item.issue_and_action ?? ""),
+            });
+          }
+        } finally {
+          itemStatement.free();
+        }
+        dailyReport = {
+          targetDate: plannedDate,
+          userId: body.userId,
+          reflection: String(savedReport.reflection ?? ""),
+          lateEarlyOutMinutes: Number(savedReport.late_early_out_minutes ?? 0),
+          items,
+        };
+      }
+    } finally {
+      reportStatement.free();
+    }
+
+    const file = await createBusinessPlanExcel(body, userName, dailyReport);
     const dateCode = body.targetDate.slice(5).replace("-", "");
     const filename = `${dateCode}業務計画書${safeFilenamePart(userName)}.xlsx`;
     return new Response(new Uint8Array(file), {
