@@ -51,16 +51,6 @@ function patchCell(xml: string, address: string, value: CellValue): string {
   return xml.replace(expression, replacement);
 }
 
-function patchMerge(xml: string, range: string): string {
-  if (xml.includes(`ref="${range}"`)) return xml;
-  const match = xml.match(/<mergeCells count="(\d+)">/);
-  if (!match) throw new Error("テンプレートのセル結合情報がありません。");
-  const count = Number(match[1]) + 1;
-  return xml
-    .replace(match[0], `<mergeCells count="${count}">`)
-    .replace("</mergeCells>", `<mergeCell ref="${range}"/></mergeCells>`);
-}
-
 function updateZipEntries(zip: Buffer, updates: Map<string, (xml: string) => string>): Buffer {
   const eocdOffset = findEocd(zip);
   const totalEntries = zip.readUInt16LE(eocdOffset + 10);
@@ -138,23 +128,160 @@ function updateZipEntries(zip: Buffer, updates: Map<string, (xml: string) => str
   return Buffer.concat([...localParts, centralDirectory, endRecord]);
 }
 
+
+interface DailyActivityRange {
+  startRow: number;
+  endRow: number;
+}
+
+function rewriteRowXml(rowXml: string, targetRow: number, clearValues: boolean, setScheduleHeight = false): string {
+  let result = rowXml.replace(/<row\b([^>]*)>/, (_match, attributes: string) => {
+    let nextAttributes = attributes.replace(/\br="\d+"/, 'r="' + targetRow + '"');
+    if (setScheduleHeight) {
+      nextAttributes = nextAttributes.replace(/\bht="[^"]*"/, 'ht="15"');
+      nextAttributes = nextAttributes.replace(/\bcustomHeight="[^"]*"/, 'customHeight="true"');
+    }
+    return "<row" + nextAttributes + ">";
+  });
+  result = result.replace(/\br="([A-Z]{1,3})(\d+)"/g, (_match, column: string) => {
+    return 'r="' + column + targetRow + '"';
+  });
+  if (clearValues) {
+    result = result.replace(/<c\b([^>]*)>[\s\S]*?<\/c>/g, (_match, attributes: string) => "<c" + attributes + "/>");
+  }
+  return result;
+}
+
+function shiftMergeRows(reference: string, offset: number): string {
+  return reference.replace(/([A-Z]{1,3})(\d+)/g, (_match, column: string, rowText: string) => {
+    const row = Number(rowText);
+    return column + (row >= 36 ? row + offset : row);
+  });
+}
+
+function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange[]): string {
+  const sheetData = xml.match(/<sheetData>([\s\S]*?)<\/sheetData>/);
+  if (!sheetData) throw new Error("日報テンプレートの行データを読み取れません。");
+
+  const rows = sheetData[1].match(/<row\b[^>]*>(?:[\s\S]*?<\/row>)|<row\b[^>]*\/>/g) ?? [];
+  const expandedRows: Array<{ row: number; xml: string }> = [];
+
+  for (const source of rows) {
+    const rowMatch = source.match(/\br="(\d+)"/);
+    if (!rowMatch) continue;
+    const sourceRow = Number(rowMatch[1]);
+
+    if (sourceRow < 9) {
+      expandedRows.push({ row: sourceRow, xml: source });
+      continue;
+    }
+    if (sourceRow >= 9 && sourceRow <= 34) {
+      const copies = sourceRow <= 28 ? 2 : 4;
+      const firstTarget = sourceRow <= 28
+        ? 9 + (sourceRow - 9) * 2
+        : 49 + (sourceRow - 29) * 4;
+      for (let index = 0; index < copies; index += 1) {
+        const targetRow = firstTarget + index;
+        expandedRows.push({
+          row: targetRow,
+          xml: rewriteRowXml(source, targetRow, true, true),
+        });
+      }
+      continue;
+    }
+    if (sourceRow === 35) {
+      expandedRows.push({ row: 73, xml: rewriteRowXml(source, 73, true, true) });
+      continue;
+    }
+    expandedRows.push({
+      row: sourceRow + 38,
+      xml: rewriteRowXml(source, sourceRow + 38, false),
+    });
+  }
+
+  expandedRows.sort((a, b) => a.row - b.row);
+  const newSheetData = "<sheetData>" + expandedRows.map((item) => item.xml).join("") + "</sheetData>";
+  let result = xml.replace(sheetData[0], newSheetData);
+  result = result.replace(/<dimension ref="([^"]+)"/, (_match, reference: string) => {
+    return '<dimension ref="' + shiftMergeRows(reference, 38) + '"';
+  });
+
+  const mergeBlock = result.match(/<mergeCells\b[^>]*>[\s\S]*?<\/mergeCells>/);
+  if (!mergeBlock) throw new Error("日報テンプレートのセル結合情報を読み取れません。");
+
+  const existingMerges = Array.from(mergeBlock[0].matchAll(/<mergeCell ref="([^"]+)"\s*\/>/g))
+    .map((match) => match[1] as string);
+  const merges = existingMerges.flatMap((reference) => {
+    const rowNumbers = Array.from(reference.matchAll(/[A-Z]{1,3}(\d+)/g))
+      .map((match) => Number(match[1]));
+    if (rowNumbers.length === 0) return [];
+    const minRow = Math.min(...rowNumbers);
+    const maxRow = Math.max(...rowNumbers);
+    if (maxRow <= 8) return [reference];
+    if (minRow >= 36) return [shiftMergeRows(reference, 38)];
+    return [];
+  });
+
+  const occupiedRows = new Set<number>();
+  for (const activity of activityRanges) {
+    const start = Math.max(9, activity.startRow);
+    const end = Math.min(72, activity.endRow);
+    if (end < start) continue;
+    for (let row = start; row <= end; row += 1) occupiedRows.add(row);
+    merges.push("C" + start + ":F" + end);
+    merges.push("G" + start + ":J" + end);
+    merges.push("N" + start + ":O" + end);
+    merges.push("P" + start + ":T" + end);
+  }
+
+  for (let row = 9; row <= 73; row += 1) {
+    merges.push("A" + row + ":B" + row);
+    if (!occupiedRows.has(row)) {
+      merges.push("C" + row + ":F" + row);
+      merges.push("G" + row + ":J" + row);
+      merges.push("N" + row + ":O" + row);
+      merges.push("P" + row + ":T" + row);
+    }
+  }
+  merges.push("U9:AB73");
+
+  const newMergeBlock = '<mergeCells count="' + merges.length + '">' +
+    merges.map((reference) => '<mergeCell ref="' + reference + '"/>').join("") +
+    "</mergeCells>";
+  result = result.replace(mergeBlock[0], newMergeBlock);
+  return result;
+}
+
+function updateDailyPrintArea(xml: string): string {
+  const updated = xml.replace(
+    /(<definedName\b[^>]*name="_xlnm\.Print_Area"[^>]*>[^<]*\$AB\$)(\d+)(<\/definedName>)/,
+    (_match, prefix: string, rowText: string, suffix: string) =>
+      prefix + (Number(rowText) + 38) + suffix
+  );
+  if (updated === xml) throw new Error("日報の印刷範囲を更新できません。");
+  return updated;
+}
+
 async function applyTemplate(
-  sheetUpdates: Record<string, CellValue>,
-  options?: { mergeReflection?: boolean }
+  sheetUpdates: Record<string, Record<string, CellValue>>,
+  options?: { dailyActivityRanges?: DailyActivityRange[] }
 ): Promise<Buffer> {
   const source = await readFile(TEMPLATE_PATH);
   const updates = new Map<string, (xml: string) => string>();
   for (const [sheetFile, values] of Object.entries(sheetUpdates)) {
     updates.set(sheetFile, (xml) => {
       let result = xml;
-      if (sheetFile.endsWith("sheet1.xml") && options?.mergeReflection) {
-        result = patchMerge(result, "U9:AB35");
+      if (sheetFile.endsWith("sheet1.xml")) {
+        result = expandDailyScheduleRows(result, options?.dailyActivityRanges ?? []);
       }
       for (const [address, value] of Object.entries(values)) {
         result = patchCell(result, address, value);
       }
       return result;
     });
+  }
+  if (sheetUpdates["xl/worksheets/sheet1.xml"]) {
+    updates.set("xl/workbook.xml", updateDailyPrintArea);
   }
   return updateZipEntries(source, updates);
 }
@@ -172,31 +299,36 @@ function dateParts(date: string) {
 export async function createDailyReportExcel(input: DailyReportInput, userName: string): Promise<Buffer> {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
-    X1: year, Z1: month, AB1: day, X2: userName,
+    X1: year, Z1: month, AB1: day,
+    X2: userName,
     U9: input.reflection,
   };
 
+  // 8:00～24:00を15分単位の64区間にし、毎時の先頭行に時刻を表示します。
+  for (let index = 0; index < 64; index += 1) {
+    const row = 9 + index;
+    const minuteOfDay = 8 * 60 + index * 15;
+    cells["A" + row] = minuteOfDay % 60 === 0 ? minuteOfDay / 1440 : "";
+  }
+  cells.A73 = 1;
+
+  const activityRanges: DailyActivityRange[] = [];
   const rows = [...input.items].sort((a, b) => a.startTime.localeCompare(b.startTime));
-  const used = new Set<number>();
   for (const item of rows) {
     const start = timeToMinutes(item.startTime);
     const end = timeToMinutes(item.endTime);
     if (start === null || end === null) continue;
-    let row = start < 18 * 60
-      ? 9 + Math.floor((start - 8 * 60) / 30)
-      : 29 + Math.floor((start - 18 * 60) / 60);
-    row = Math.max(9, Math.min(35, row));
-    while (used.has(row) && row <= 35) row += 1;
-    if (row > 35) row = Array.from({ length: 27 }, (_, i) => i + 9).find((candidate) => !used.has(candidate)) ?? -1;
-    if (row < 0) continue;
-    used.add(row);
+    const startRow = 9 + Math.floor((start - 8 * 60) / 15);
+    const endRow = 9 + Math.ceil((end - 8 * 60) / 15) - 1;
+    if (startRow < 9 || endRow > 72 || endRow < startRow) continue;
+
+    activityRanges.push({ startRow, endRow });
     const [hours, minutes] = splitMinutes(end - start);
-    cells[`A${row}`] = `${item.startTime}～${item.endTime}`;
-    cells[`C${row}`] = item.category;
-    cells[`G${row}`] = item.content;
-    cells[`K${row}`] = hours ? `${hours}時間${minutes ? `${minutes}分` : ""}` : `${minutes}分`;
-    cells[`N${row}`] = item.deliverable;
-    cells[`P${row}`] = item.issueAndAction;
+    cells["C" + startRow] = item.category;
+    cells["G" + startRow] = item.content;
+    cells["K" + startRow] = hours ? hours + "時間" + (minutes ? minutes + "分" : "") : minutes + "分";
+    cells["N" + startRow] = item.deliverable;
+    cells["P" + startRow] = item.issueAndAction;
   }
 
   const summary = calculateSummary(input.items, input.lateEarlyOutMinutes);
@@ -204,14 +336,17 @@ export async function createDailyReportExcel(input: DailyReportInput, userName: 
   const [earlyHours, earlyMinutes] = splitMinutes(summary.earlyOvertimeMinutes);
   const [netHours, netMinutes] = splitMinutes(summary.netWorkMinutes);
   Object.assign(cells, {
-    D36: workHours, F36: workMinutes,
-    J36: earlyHours, L36: earlyMinutes,
-    R36: input.lateEarlyOutMinutes,
-    V36: netHours, X36: netMinutes,
-    AB36: summary.idleMinutes,
+    D74: workHours, F74: workMinutes,
+    J74: earlyHours, L74: earlyMinutes,
+    R74: input.lateEarlyOutMinutes,
+    V74: netHours, X74: netMinutes,
+    AB74: summary.idleMinutes,
   });
 
-  return applyTemplate({ "xl/worksheets/sheet1.xml": cells }, { mergeReflection: true });
+  return applyTemplate(
+    { "xl/worksheets/sheet1.xml": cells },
+    { dailyActivityRanges: activityRanges }
+  );
 }
 
 export async function createBusinessPlanExcel(input: BusinessPlanInput, userName: string): Promise<Buffer> {
