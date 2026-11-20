@@ -1,4 +1,5 @@
 import { getDb } from "@/lib/db";
+import { getNextJapaneseBusinessDay } from "@/lib/japanese-business-day";
 import type { BusinessPlanUser } from "@/types/business-plan";
 import BusinessPlanForm from "./plan-form";
 
@@ -12,6 +13,7 @@ export default async function BusinessPlanPage() {
     name: String(row[1]),
   }));
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+  const initialDate = getNextJapaneseBusinessDay(today);
 
-  return <BusinessPlanForm users={users} initialDate={today} />;
+  return <BusinessPlanForm users={users} initialDate={initialDate} />;
 }
