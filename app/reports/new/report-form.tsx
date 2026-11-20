@@ -29,6 +29,21 @@ function today(): string {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
+function formatTimeOption(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+// 日報の時間帯は08:00〜24:00を15分単位で選択します。
+// 開始時刻は23:45まで、終了時刻は24:00まで選択できます。
+const START_TIME_OPTIONS = Array.from({ length: 64 }, (_, index) =>
+  formatTimeOption(8 * 60 + index * 15)
+);
+const END_TIME_OPTIONS = Array.from({ length: 64 }, (_, index) =>
+  formatTimeOption(8 * 60 + (index + 1) * 15)
+);
+
 function getWorkDuration(startTime: string, endTime: string): string {
   const start = timeToMinutes(startTime);
   const end = timeToMinutes(endTime);
@@ -173,11 +188,14 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
 
             <section className="rounded-xl border bg-white p-5">
               <div className="mb-4 flex items-center justify-between gap-3">
-                <h2 className="font-semibold">作業行</h2>
+                <div>
+                  <h2 className="font-semibold">作業行</h2>
+                  <p className="mt-1 text-xs text-slate-500">08:00〜24:00を15分単位で入力できます。作業内容は任意です。</p>
+                </div>
                 <button type="button" onClick={() => setForm((v) => ({ ...v, items: [...v.items, newRow()] }))}
-                  disabled={form.items.length >= 48}
+                  disabled={form.items.length >= 64}
                   className="rounded bg-blue-50 px-3 py-2 text-sm text-blue-700 disabled:cursor-not-allowed disabled:opacity-40">
-                  {form.items.length >= 48 ? "最大48行です" : "＋ 作業行を追加"}
+                  {form.items.length >= 64 ? "最大64行です" : "＋ 作業行を追加"}
                 </button>
               </div>
               <div className="space-y-4">
@@ -191,14 +209,20 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
                     </div>
                     <div className="grid gap-3 sm:grid-cols-3">
                       <label className="text-sm">開始 *
-                        <input type="time" min="08:00" max="20:00" step={900} required value={row.startTime}
+                        <select required value={row.startTime}
                           onChange={(e) => updateRow(row.id, { startTime: e.target.value })}
-                          className="mt-1 block w-full rounded border bg-white p-2" />
+                          className="mt-1 block w-full rounded border bg-white p-2">
+                          <option value="">選択してください</option>
+                          {START_TIME_OPTIONS.map((time) => <option key={time} value={time}>{time}</option>)}
+                        </select>
                       </label>
                       <label className="text-sm">終了 *
-                        <input type="time" min="08:00" max="20:00" step={900} required value={row.endTime}
+                        <select required value={row.endTime}
                           onChange={(e) => updateRow(row.id, { endTime: e.target.value })}
-                          className="mt-1 block w-full rounded border bg-white p-2" />
+                          className="mt-1 block w-full rounded border bg-white p-2">
+                          <option value="">選択してください</option>
+                          {END_TIME_OPTIONS.map((time) => <option key={time} value={time}>{time}</option>)}
+                        </select>
                       </label>
                       <label className="text-sm">作業分類 *
                         <select value={row.category} onChange={(e) => updateRow(row.id, { category: e.target.value as WorkCategory })}
@@ -208,8 +232,8 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
                       </label>
                     </div>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      <label className="text-sm">作業内容 *
-                        <textarea required rows={2} value={row.content}
+                      <label className="text-sm">作業内容
+                        <textarea rows={2} value={row.content}
                           onChange={(e) => updateRow(row.id, { content: e.target.value })}
                           className="mt-1 block w-full rounded border bg-white p-2" />
                       </label>

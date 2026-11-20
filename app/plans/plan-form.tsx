@@ -322,6 +322,9 @@ export default function BusinessPlanForm({
                 onChange={(event) => updateField("targetDate", event.target.value)}
                 className="mt-1 block w-full rounded border p-2" />
             </label>
+            <p className="text-xs text-slate-600 sm:col-span-2">
+              提出日は実際に記入する日です。業務計画書本文の日付は、提出日の翌営業日（土日・祝日を除く）になります。
+            </p>
             <label className="text-sm font-medium">
               氏名 *
               <select required value={form.userId}
