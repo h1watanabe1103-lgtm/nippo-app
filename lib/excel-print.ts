@@ -245,7 +245,8 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
   }
 
   for (let row = 9; row <= 73; row += 1) {
-    // A列は時刻、B列は15分ごとの目盛りにするため結合しません。
+    // 原紙の時間欄（A:B）の結合を15分区間ごとに復元します。
+    merges.push("A" + row + ":B" + row);
     if (!occupiedRows.has(row)) {
       merges.push("C" + row + ":F" + row);
       merges.push("G" + row + ":J" + row);
@@ -272,29 +273,6 @@ function updateDailyPrintArea(xml: string): string {
   return updated;
 }
 
-function adjustDailyTimeAxisColumns(xml: string): string {
-  const colsBlock = xml.match(/<cols>([\s\S]*?)<\/cols>/);
-  if (!colsBlock) throw new Error("日報の時間軸列幅情報がありません。");
-
-  let cols = colsBlock[1];
-  const timeAxisColumns = cols.match(/<col\b(?=[^>]*\bmin="1")(?=[^>]*\bmax="2")[^>]*\/>/);
-  if (!timeAxisColumns) throw new Error("日報の時間欄（A・B列）を特定できません。");
-
-  const makeColumn = (source: string, min: number, max: number, width: number) =>
-    source
-      .replace(/\bmin="[^"]*"/, 'min="' + min + '"')
-      .replace(/\bmax="[^"]*"/, 'max="' + max + '"')
-      .replace(/\bwidth="[^"]*"/, 'width="' + width + '"');
-
-  // 元のA・B列の合計幅を維持し、A列に時刻、B列に短い目盛りを配置します。
-  cols = cols.replace(
-    timeAxisColumns[0],
-    makeColumn(timeAxisColumns[0], 1, 1, 7.5) +
-      makeColumn(timeAxisColumns[0], 2, 2, 3.22)
-  );
-  return xml.replace(colsBlock[0], "<cols>" + cols + "</cols>");
-}
-
 function adjustBusinessPlanColumnWidths(xml: string): string {
   const colsBlock = xml.match(/<cols>([\s\S]*?)<\/cols>/);
   if (!colsBlock) throw new Error("業務計画書の列幅情報がありません。");
@@ -315,8 +293,8 @@ function adjustBusinessPlanColumnWidths(xml: string): string {
   // 所要時間(D列)を広げ、予工数(E列)と備考(G列)を少し調整して原紙全体の幅を維持します。
   cols = cols.replace(
     durationColumn[0],
-    makeColumn(durationColumn[0], 4, 4, 12.5) +
-      makeColumn(durationColumn[0], 5, 5, 7.2)
+    makeColumn(durationColumn[0], 4, 4, 14.5) +
+      makeColumn(durationColumn[0], 5, 5, 5.2)
   );
   cols = cols.replace(
     remarksColumn[0],
@@ -337,7 +315,6 @@ async function applyTemplate(
       let result = xml;
       if (sheetFile.endsWith("sheet1.xml")) {
         result = expandDailyScheduleRows(result, options?.dailyActivityRanges ?? []);
-        result = adjustDailyTimeAxisColumns(result);
       }
       if (sheetFile.endsWith("sheet2.xml")) {
         result = adjustBusinessPlanColumnWidths(result);
