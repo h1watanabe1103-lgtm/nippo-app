@@ -263,6 +263,37 @@ function updateDailyPrintArea(xml: string): string {
   return updated;
 }
 
+function adjustBusinessPlanColumnWidths(xml: string): string {
+  const colsBlock = xml.match(/<cols>([\\s\\S]*?)<\\/cols>/);
+  if (!colsBlock) throw new Error("業務計画書の列幅情報がありません。");
+
+  let cols = colsBlock[1];
+  const durationColumn = cols.match(/<col\\b(?=[^>]*\\bmin="4")(?=[^>]*\\bmax="5")[^>]*\\/>/);
+  const remarksColumn = cols.match(/<col\\b(?=[^>]*\\bmin="7")(?=[^>]*\\bmax="7")[^>]*\\/>/);
+  if (!durationColumn || !remarksColumn) {
+    throw new Error("業務計画書の所要時間・備考列を特定できません。");
+  }
+
+  const makeColumn = (source: string, min: number, max: number, width: number) =>
+    source
+      .replace(/\\bmin="[^"]*"/, 'min="' + min + '"')
+      .replace(/\\bmax="[^"]*"/, 'max="' + max + '"')
+      .replace(/\\bwidth="[^"]*"/, 'width="' + width + '"');
+
+  // 所要時間(D列)を広げ、予工数(E列)と備考(G列)を少し調整して原紙全体の幅を維持します。
+  cols = cols.replace(
+    durationColumn[0],
+    makeColumn(durationColumn[0], 4, 4, 12.5) +
+      makeColumn(durationColumn[0], 5, 5, 7.2)
+  );
+  cols = cols.replace(
+    remarksColumn[0],
+    makeColumn(remarksColumn[0], 7, 7, 17.9)
+  );
+
+  return xml.replace(colsBlock[0], "<cols>" + cols + "</cols>");
+}
+
 async function applyTemplate(
   sheetUpdates: Record<string, Record<string, CellValue>>,
   options?: { dailyActivityRanges?: DailyActivityRange[] }
@@ -274,6 +305,9 @@ async function applyTemplate(
       let result = xml;
       if (sheetFile.endsWith("sheet1.xml")) {
         result = expandDailyScheduleRows(result, options?.dailyActivityRanges ?? []);
+      }
+      if (sheetFile.endsWith("sheet2.xml")) {
+        result = adjustBusinessPlanColumnWidths(result);
       }
       for (const [address, value] of Object.entries(values)) {
         result = patchCell(result, address, value);
