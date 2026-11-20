@@ -238,7 +238,7 @@ export default function BusinessPlanForm({
       const anchor = document.createElement("a");
       anchor.href = url;
       const dateCode = form.targetDate.slice(5).replace("-", "");
-      const safeUserName = selectedUserName.replace(/[\\\\/:*?"<>|]/g, "").replace(/\\s+/g, "");
+      const safeUserName = selectedUserName.replace(/[<>:"|?*\/\\]/g, "").replace(/\s+/g, "");
       anchor.download = `${dateCode}業務計画書${safeUserName}.xlsx`;
       anchor.click();
       URL.revokeObjectURL(url);
