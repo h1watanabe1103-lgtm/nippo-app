@@ -89,7 +89,7 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
       const anchor = document.createElement("a");
       anchor.href = url;
       const dateCode = form.targetDate.slice(5).replace("-", "");
-      const safeUserName = userName.replace(/[\\\\/:*?"<>|]/g, "").replace(/\\s+/g, "");
+      const safeUserName = userName.replace(/[<>:"|?*\/\\]/g, "").replace(/\s+/g, "");
       anchor.download = `${dateCode}日報${safeUserName}.xlsx`;
       anchor.click();
       URL.revokeObjectURL(url);
