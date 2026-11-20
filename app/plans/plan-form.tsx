@@ -64,6 +64,13 @@ export default function BusinessPlanForm({
     priorityResponse: "",
     slots: blankSlots(),
   }));
+
+  // サーバー側で計算された翌営業日が更新された場合、フォームの日付も同期します。
+  useEffect(() => {
+    setForm((current) => current.targetDate === initialDate
+      ? current
+      : { ...current, targetDate: initialDate });
+  }, [initialDate]);
   const [errors, setErrors] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
