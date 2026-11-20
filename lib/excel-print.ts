@@ -135,12 +135,20 @@ interface DailyActivityRange {
   endRow: number;
 }
 
-function rewriteRowXml(rowXml: string, targetRow: number, clearValues: boolean, setScheduleHeight = false): string {
+function rewriteRowXml(
+  rowXml: string,
+  targetRow: number,
+  clearValues: boolean,
+  heightDivisor = 1,
+  addQuarterHourTick = false
+): string {
   let result = rowXml.replace(/<row\b([^>]*)>/, (_match, attributes: string) => {
     let nextAttributes = attributes.replace(/\br="\d+"/, 'r="' + targetRow + '"');
-    if (setScheduleHeight) {
-      nextAttributes = nextAttributes.replace(/\bht="[^"]*"/, 'ht="15"');
-      nextAttributes = nextAttributes.replace(/\bcustomHeight="[^"]*"/, 'customHeight="true"');
+    const sourceHeight = nextAttributes.match(/\bht="([\d.]+)"/);
+    if (sourceHeight && heightDivisor > 1) {
+      // 15分行を増やしても、元の時間帯全体の高さは変えません。
+      const dividedHeight = Number(sourceHeight[1]) / heightDivisor;
+      nextAttributes = nextAttributes.replace(/\bht="[^"]*"/, 'ht="' + dividedHeight + '"');
     }
     return "<row" + nextAttributes + ">";
   });
@@ -150,7 +158,7 @@ function rewriteRowXml(rowXml: string, targetRow: number, clearValues: boolean, 
   if (clearValues) {
     result = result.replace(/<c\b([^>]*)>[\s\S]*?<\/c>/g, (_match, attributes: string) => "<c" + attributes + "/>");
   }
-  if (setScheduleHeight) {
+  if (addQuarterHourTick) {
     // B列を時間目盛り専用にし、15分ごとに短い横線を引きます。
     result = result.replace(/<c\b([^>]*\br="B\d+"[^>]*)\/>/, (_match, attributes: string) => {
       const styledAttributes = /\bs="[^"]*"/.test(attributes)
@@ -194,13 +202,14 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
         const targetRow = firstTarget + index;
         expandedRows.push({
           row: targetRow,
-          xml: rewriteRowXml(source, targetRow, true, true),
+          xml: rewriteRowXml(source, targetRow, true, copies, true),
         });
       }
       continue;
     }
     if (sourceRow === 35) {
-      expandedRows.push({ row: 73, xml: rewriteRowXml(source, 73, true, true) });
+      // 24:00の終端行は分割せず、原紙の行高・書式を維持します。
+      expandedRows.push({ row: 73, xml: rewriteRowXml(source, 73, true) });
       continue;
     }
     expandedRows.push({

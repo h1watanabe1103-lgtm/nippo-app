@@ -1,7 +1,6 @@
 import { getDb } from "@/lib/db";
 import { validateBusinessPlan } from "@/lib/business-plan";
 import { createBusinessPlanExcel } from "@/lib/excel-print";
-import { getNextJapaneseBusinessDay } from "@/lib/japanese-business-day";
 import type { DailyReportInput } from "@/types/daily-report";
 import type { BusinessPlanInput } from "@/types/business-plan";
 
@@ -61,8 +60,8 @@ export async function POST(request: Request) {
     }
     if (!userName) return Response.json({ error: "選択された社員が見つかりません。" }, { status: 404 });
 
-    // 計画対象日（翌営業日）に同じ社員の日報が存在するか確認します。
-    const plannedDate = getNextJapaneseBusinessDay(body.targetDate);
+    // 同じ提出日・同じ社員の日報があれば、日報シートへ同じ日付で反映します。
+    const reportDate = body.targetDate;
     const reportStatement = db.prepare(`
       SELECT id, reflection, late_early_out_minutes
       FROM daily_reports
@@ -70,7 +69,7 @@ export async function POST(request: Request) {
     `);
     let dailyReport: DailyReportInput | undefined;
     try {
-      reportStatement.bind([body.userId, plannedDate]);
+      reportStatement.bind([body.userId, reportDate]);
       if (reportStatement.step()) {
         const savedReport = reportStatement.getAsObject();
         const reportId = Number(savedReport.id);
@@ -99,7 +98,7 @@ export async function POST(request: Request) {
           itemStatement.free();
         }
         dailyReport = {
-          targetDate: plannedDate,
+          targetDate: reportDate,
           userId: body.userId,
           reflection: String(savedReport.reflection ?? ""),
           lateEarlyOutMinutes: Number(savedReport.late_early_out_minutes ?? 0),
