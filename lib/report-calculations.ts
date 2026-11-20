@@ -80,6 +80,9 @@ export function validateDailyReport(input: DailyReportInput): string[] {
     errors.push("作業行を1件以上追加してください。");
     return errors;
   }
+  if (input.items.length > 64) {
+    errors.push("作業行は最大64件です（08:00〜24:00を15分単位で管理します）。");
+  }
 
   const checked: Array<{ index: number; start: number; end: number }> = [];
   input.items.forEach((item, index) => {

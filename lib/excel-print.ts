@@ -150,6 +150,15 @@ function rewriteRowXml(rowXml: string, targetRow: number, clearValues: boolean, 
   if (clearValues) {
     result = result.replace(/<c\b([^>]*)>[\s\S]*?<\/c>/g, (_match, attributes: string) => "<c" + attributes + "/>");
   }
+  if (setScheduleHeight) {
+    // B列を時間目盛り専用にし、15分ごとに短い横線を引きます。
+    result = result.replace(/<c\b([^>]*\br="B\d+"[^>]*)\/>/, (_match, attributes: string) => {
+      const styledAttributes = /\bs="[^"]*"/.test(attributes)
+        ? attributes.replace(/\bs="[^"]*"/, 's="7"')
+        : attributes + ' s="7"';
+      return "<c" + styledAttributes + "/>";
+    });
+  }
   return result;
 }
 
@@ -236,7 +245,7 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
   }
 
   for (let row = 9; row <= 73; row += 1) {
-    merges.push("A" + row + ":B" + row);
+    // A列は時刻、B列は15分ごとの目盛りにするため結合しません。
     if (!occupiedRows.has(row)) {
       merges.push("C" + row + ":F" + row);
       merges.push("G" + row + ":J" + row);
@@ -261,6 +270,29 @@ function updateDailyPrintArea(xml: string): string {
   );
   if (updated === xml) throw new Error("日報の印刷範囲を更新できません。");
   return updated;
+}
+
+function adjustDailyTimeAxisColumns(xml: string): string {
+  const colsBlock = xml.match(/<cols>([\s\S]*?)<\/cols>/);
+  if (!colsBlock) throw new Error("日報の時間軸列幅情報がありません。");
+
+  let cols = colsBlock[1];
+  const timeAxisColumns = cols.match(/<col\b(?=[^>]*\bmin="1")(?=[^>]*\bmax="2")[^>]*\/>/);
+  if (!timeAxisColumns) throw new Error("日報の時間欄（A・B列）を特定できません。");
+
+  const makeColumn = (source: string, min: number, max: number, width: number) =>
+    source
+      .replace(/\bmin="[^"]*"/, 'min="' + min + '"')
+      .replace(/\bmax="[^"]*"/, 'max="' + max + '"')
+      .replace(/\bwidth="[^"]*"/, 'width="' + width + '"');
+
+  // 元のA・B列の合計幅を維持し、A列に時刻、B列に短い目盛りを配置します。
+  cols = cols.replace(
+    timeAxisColumns[0],
+    makeColumn(timeAxisColumns[0], 1, 1, 7.5) +
+      makeColumn(timeAxisColumns[0], 2, 2, 3.22)
+  );
+  return xml.replace(colsBlock[0], "<cols>" + cols + "</cols>");
 }
 
 function adjustBusinessPlanColumnWidths(xml: string): string {
@@ -305,6 +337,7 @@ async function applyTemplate(
       let result = xml;
       if (sheetFile.endsWith("sheet1.xml")) {
         result = expandDailyScheduleRows(result, options?.dailyActivityRanges ?? []);
+        result = adjustDailyTimeAxisColumns(result);
       }
       if (sheetFile.endsWith("sheet2.xml")) {
         result = adjustBusinessPlanColumnWidths(result);
