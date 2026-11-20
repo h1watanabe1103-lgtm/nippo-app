@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { countPlanMinutes, minutesToLabel, validateBusinessPlan } from "@/lib/business-plan";
+import { getNextJapaneseBusinessDay } from "@/lib/japanese-business-day";
 import {
   PLAN_CATEGORIES,
   PLAN_TIME_BANDS,
@@ -43,7 +44,8 @@ function formatJapaneseDate(dateText: string): string {
 }
 
 function formatPlanDateSentence(dateText: string): string {
-  const [, month, day] = dateText.split("-").map(Number);
+  const nextBusinessDate = getNextJapaneseBusinessDay(dateText);
+  const [, month, day] = nextBusinessDate.split("-").map(Number);
   if (!month || !day) return "";
   return `${month}月 ${day}日に行なう業務です`;
 }
@@ -65,12 +67,6 @@ export default function BusinessPlanForm({
     slots: blankSlots(),
   }));
 
-  // サーバー側で計算された翌営業日が更新された場合、フォームの日付も同期します。
-  useEffect(() => {
-    setForm((current) => current.targetDate === initialDate
-      ? current
-      : { ...current, targetDate: initialDate });
-  }, [initialDate]);
   const [errors, setErrors] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
