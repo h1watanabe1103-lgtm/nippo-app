@@ -75,6 +75,8 @@ export default function BusinessPlanForm({
   const [loadingCurrent, setLoadingCurrent] = useState(false);
 
   const totalMinutes = useMemo(() => countPlanMinutes(form.slots), [form.slots]);
+  const selectedUserName = users.find((user) => user.id === form.userId)?.name ?? "";
+
 
   useEffect(() => {
     let active = true;
@@ -235,7 +237,9 @@ export default function BusinessPlanForm({
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `業務計画書_${form.targetDate}.xlsx`;
+      const dateCode = form.targetDate.slice(5).replace("-", "");
+      const safeUserName = selectedUserName.replace(/[\\\\/:*?"<>|]/g, "").replace(/\\s+/g, "");
+      anchor.download = `${dateCode}業務計画書${safeUserName}.xlsx`;
       anchor.click();
       URL.revokeObjectURL(url);
     } catch {
