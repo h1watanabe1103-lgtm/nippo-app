@@ -264,21 +264,21 @@ function updateDailyPrintArea(xml: string): string {
 }
 
 function adjustBusinessPlanColumnWidths(xml: string): string {
-  const colsBlock = xml.match(/<cols>([\\s\\S]*?)<\\/cols>/);
+  const colsBlock = xml.match(/<cols>([\s\S]*?)<\/cols>/);
   if (!colsBlock) throw new Error("業務計画書の列幅情報がありません。");
 
   let cols = colsBlock[1];
-  const durationColumn = cols.match(/<col\\b(?=[^>]*\\bmin="4")(?=[^>]*\\bmax="5")[^>]*\\/>/);
-  const remarksColumn = cols.match(/<col\\b(?=[^>]*\\bmin="7")(?=[^>]*\\bmax="7")[^>]*\\/>/);
+  const durationColumn = cols.match(/<col\b(?=[^>]*\bmin="4")(?=[^>]*\bmax="5")[^>]*\/>/);
+  const remarksColumn = cols.match(/<col\b(?=[^>]*\bmin="7")(?=[^>]*\bmax="7")[^>]*\/>/);
   if (!durationColumn || !remarksColumn) {
     throw new Error("業務計画書の所要時間・備考列を特定できません。");
   }
 
   const makeColumn = (source: string, min: number, max: number, width: number) =>
     source
-      .replace(/\\bmin="[^"]*"/, 'min="' + min + '"')
-      .replace(/\\bmax="[^"]*"/, 'max="' + max + '"')
-      .replace(/\\bwidth="[^"]*"/, 'width="' + width + '"');
+      .replace(/\bmin="[^"]*"/, 'min="' + min + '"')
+      .replace(/\bmax="[^"]*"/, 'max="' + max + '"')
+      .replace(/\bwidth="[^"]*"/, 'width="' + width + '"');
 
   // 所要時間(D列)を広げ、予工数(E列)と備考(G列)を少し調整して原紙全体の幅を維持します。
   cols = cols.replace(
