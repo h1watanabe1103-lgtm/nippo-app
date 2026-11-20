@@ -3,6 +3,7 @@ import path from "node:path";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { calculateSummary, timeToMinutes } from "@/lib/report-calculations";
 import { countPlanMinutes, minutesToLabel } from "@/lib/business-plan";
+import { getNextJapaneseBusinessDay } from "@/lib/japanese-business-day";
 import type { DailyReportInput } from "@/types/daily-report";
 import type { BusinessPlanInput } from "@/types/business-plan";
 
@@ -350,10 +351,12 @@ export async function createDailyReportExcel(input: DailyReportInput, userName: 
 }
 
 export async function createBusinessPlanExcel(input: BusinessPlanInput, userName: string): Promise<Buffer> {
+  // 提出日は記入日、本文の日付は翌営業日として別々に出力します。
   const { year, month, day } = dateParts(input.targetDate);
+  const plannedDate = dateParts(getNextJapaneseBusinessDay(input.targetDate));
   const cells: Record<string, CellValue> = {
     G3: `：　${year}年　${month}月　${day}日`, G4: userName,
-    B5: `${month}月  ${day}日に行なう業務です`,
+    B5: `${plannedDate.month}月  ${plannedDate.day}日に行なう業務です`,
     D28: minutesToLabel(countPlanMinutes(input.slots)),
   };
 
