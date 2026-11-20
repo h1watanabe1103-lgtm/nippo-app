@@ -30,6 +30,10 @@ function isBusinessPlanInput(value: unknown): value is BusinessPlanInput {
     }));
 }
 
+function safeFilenamePart(value: string): string {
+  return value.replace(/[\\\\/:*?"<>|]/g, "").replace(/\\s+/g, "");
+}
+
 export async function POST(request: Request) {
   let body: unknown;
   try {
@@ -56,7 +60,8 @@ export async function POST(request: Request) {
     if (!userName) return Response.json({ error: "選択された社員が見つかりません。" }, { status: 404 });
 
     const file = await createBusinessPlanExcel(body, userName);
-    const filename = `業務計画書_${body.targetDate}.xlsx`;
+    const dateCode = body.targetDate.slice(5).replace("-", "");
+    const filename = `${dateCode}業務計画書${safeFilenamePart(userName)}.xlsx`;
     return new Response(new Uint8Array(file), {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
