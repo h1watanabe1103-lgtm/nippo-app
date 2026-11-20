@@ -28,7 +28,7 @@ function isDailyReportInput(value: unknown): value is DailyReportInput {
 }
 
 function safeFilenamePart(value: string): string {
-  return value.replace(/[\\\\/:*?"<>|]/g, "").replace(/\\s+/g, "");
+  return value.replace(/[<>:"|?*\/\\]/g, "").replace(/\s+/g, "");
 }
 
 export async function POST(request: Request) {
