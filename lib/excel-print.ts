@@ -139,14 +139,13 @@ function rewriteRowXml(
   rowXml: string,
   targetRow: number,
   clearValues: boolean,
-  heightDivisor = 1,
-  addQuarterHourTick = false
+  heightDivisor = 1
 ): string {
   let result = rowXml.replace(/<row\b([^>]*)>/, (_match, attributes: string) => {
     let nextAttributes = attributes.replace(/\br="\d+"/, 'r="' + targetRow + '"');
     const sourceHeight = nextAttributes.match(/\bht="([\d.]+)"/);
     if (sourceHeight && heightDivisor > 1) {
-      // 15分行を増やしても、元の時間帯全体の高さは変えません。
+      // 15分の各行へ元の高さを均等配分し、時間帯全体の高さと原紙の印刷領域を保ちます。
       const dividedHeight = Number(sourceHeight[1]) / heightDivisor;
       nextAttributes = nextAttributes.replace(/\bht="[^"]*"/, 'ht="' + dividedHeight + '"');
     }
@@ -156,16 +155,8 @@ function rewriteRowXml(
     return 'r="' + column + targetRow + '"';
   });
   if (clearValues) {
+    // 元のセル書式・罫線・配置は残し、値だけ消します。
     result = result.replace(/<c\b([^>]*)>[\s\S]*?<\/c>/g, (_match, attributes: string) => "<c" + attributes + "/>");
-  }
-  if (addQuarterHourTick) {
-    // B列を時間目盛り専用にし、15分ごとに短い横線を引きます。
-    result = result.replace(/<c\b([^>]*\br="B\d+"[^>]*)\/>/, (_match, attributes: string) => {
-      const styledAttributes = /\bs="[^"]*"/.test(attributes)
-        ? attributes.replace(/\bs="[^"]*"/, 's="7"')
-        : attributes + ' s="7"';
-      return "<c" + styledAttributes + "/>";
-    });
   }
   return result;
 }
@@ -202,7 +193,7 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
         const targetRow = firstTarget + index;
         expandedRows.push({
           row: targetRow,
-          xml: rewriteRowXml(source, targetRow, true, copies, true),
+          xml: rewriteRowXml(source, targetRow, true, copies),
         });
       }
       continue;

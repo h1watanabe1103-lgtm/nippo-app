@@ -117,6 +117,8 @@ export async function POST(request: Request) {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
         "Cache-Control": "no-store",
+        "X-Daily-Report-Included": dailyReport ? "true" : "false",
+        "X-Daily-Report-Date": reportDate,
       },
     });
   } catch (error) {

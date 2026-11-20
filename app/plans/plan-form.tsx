@@ -233,6 +233,11 @@ export default function BusinessPlanForm({
         setErrors(result.errors ?? [result.error ?? "原紙Excelを作成できませんでした。"]);
         return;
       }
+      const dailyReportIncluded = response.headers.get("X-Daily-Report-Included") === "true";
+      const exportedReportDate = response.headers.get("X-Daily-Report-Date") ?? form.targetDate;
+      setMessage(dailyReportIncluded
+        ? `業務計画書と${exportedReportDate}の日報を同じExcelに出力しました。`
+        : `同じ社員・${exportedReportDate}の日報が保存されていないため、業務計画書のみ出力しました。`);
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
