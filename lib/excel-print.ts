@@ -331,7 +331,10 @@ function dateParts(date: string) {
   return { year, month, day };
 }
 
-function buildDailyReportCells(input: DailyReportInput, userName: string): {\n  cells: Record<string, CellValue>;\n  activityRanges: DailyActivityRange[];\n} {
+function buildDailyReportCells(input: DailyReportInput, userName: string): {
+  cells: Record<string, CellValue>;
+  activityRanges: DailyActivityRange[];
+} {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
     X1: year, Z1: month, AB1: day,
