@@ -39,8 +39,8 @@ export async function POST(request: Request) {
   }
   const errors = validateDailyReport(body);
   if (errors.length) return Response.json({ errors }, { status: 400 });
-  if (body.items.length > 27) {
-    return Response.json({ errors: ["原紙の日報欄に印刷できる作業行は27件までです。"] }, { status: 400 });
+  if (body.items.length > 48) {
+    return Response.json({ errors: ["8:00～20:00の15分単位で印刷できる作業行は48件までです。"] }, { status: 400 });
   }
 
   try {
