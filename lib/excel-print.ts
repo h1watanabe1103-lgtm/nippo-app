@@ -188,7 +188,9 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
       const copies = sourceRow <= 28 ? 2 : 4;
       // 15分行の高さを全時間帯で統一します。1時間行は4分割しますが、
       // 高さは2分割相当にして、18時以降だけ時間軸が細くならないようにします。
-      const heightDivisor = copies === 4 ? 2 : copies;
+      // 原紙の29〜34行目（18:00〜24:00）は元から前半の半分の行高です。
+      // 4分割時にも高さをさらに半分にしないことで、前半の15分行と同じ高さにします。
+      const heightDivisor = copies === 4 ? 1 : copies;
       const firstTarget = sourceRow <= 28
         ? 9 + (sourceRow - 9) * 2
         : 49 + (sourceRow - 29) * 4;
