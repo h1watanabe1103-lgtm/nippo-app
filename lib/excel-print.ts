@@ -301,6 +301,14 @@ function addTaskDividerStyles(xml: string): string {
     }
     return style.replace("<xf", '<xf borderId="' + dividerBorderId + '"');
   });
+
+  // 生成した書式のborderIdが必ず1つだけであることを検証し、壊れたXMLの出力を防ぎます。
+  for (const style of dividerStyles) {
+    const borderIdCount = (style.match(/\bborderId=/g) ?? []).length;
+    if (borderIdCount !== 1) {
+      throw new Error("作業区切り線のセル書式でborderIdが重複しています。");
+    }
+  }
   const updatedXfs = '<cellXfs count="' + (baseStyleCount + dividerStyles.length) + '">' +
     xfBlock[2] + dividerStyles.join("") + "</cellXfs>";
 
