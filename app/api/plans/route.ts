@@ -1,6 +1,6 @@
 import { getDb, saveDb } from "@/lib/db";
 import { validateBusinessPlan } from "@/lib/business-plan";
-import { getPreviousJapaneseBusinessDay } from "@/lib/japanese-business-day";
+import { getPreviousCalendarDay } from "@/lib/japanese-business-day";
 import { PLAN_TIME_BANDS, type BusinessPlanInput, type PlanTimeBandId } from "@/types/business-plan";
 
 export const runtime = "nodejs";
@@ -108,7 +108,7 @@ export async function GET(request: Request) {
     return Response.json({ error: "提出日と氏名を指定してください。" }, { status: 400 });
   }
 
-  const lookupDate = source === "previous" ? getPreviousJapaneseBusinessDay(date) : date;
+  const lookupDate = source === "previous" ? getPreviousCalendarDay(date) : date;
   try {
     const plan = await loadPlan(userId, lookupDate);
     return Response.json({

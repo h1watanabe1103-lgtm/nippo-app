@@ -106,6 +106,11 @@ export function getNextJapaneseBusinessDay(dateText: string): string {
   return formatDate(candidate);
 }
 
+/** 指定日の前日（暦日）を返します。 */
+export function getPreviousCalendarDay(dateText: string): string {
+  return formatDate(addDays(parseDate(dateText), -1));
+}
+
 /** 指定日の前日以前で、土日・日本の祝日を避けた直近の営業日を返します。 */
 export function getPreviousJapaneseBusinessDay(dateText: string): string {
   let candidate = addDays(parseDate(dateText), -1);
