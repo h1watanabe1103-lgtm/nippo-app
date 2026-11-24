@@ -439,11 +439,29 @@ function addDetailSheetStyles(xml: string): string {
   const replacement = '<cellXfs count="173">' + cellXfs[2] + wrappedBody + wrappedHeader + "</cellXfs>";
   return xml.replace(cellXfs[0], replacement);
 }
+function setSheetTabSelected(xml: string, selected: boolean): string {
+  const view = xml.match(/<sheetView\b[^>]*>/);
+  if (!view) throw new Error("Excelシートの表示設定を読み取れません。");
+  let next = view[0].replace(/\s+tabSelected="[^"]*"/, "");
+  if (selected) {
+    next = next.replace("<sheetView", '<sheetView tabSelected="1"');
+  }
+  return xml.replace(view[0], next);
+}
+
+function setWorkbookActiveTab(xml: string, activeTab: 0 | 1): string {
+  const view = xml.match(/<workbookView\b[^>]*>/);
+  if (!view) throw new Error("Excelブックの表示設定を読み取れません。");
+  const next = view[0].replace(/\bactiveTab="[^"]*"/, 'activeTab="' + activeTab + '"');
+  return xml.replace(view[0], next);
+}
+
 async function applyTemplate(
   sheetUpdates: Record<string, Record<string, CellValue>>,
   options?: {
     dailyActivityRanges?: DailyActivityRange[];
     dailyDetail?: DailyDetailData;
+    activeTab?: 0 | 1;
   }
 ): Promise<Buffer> {
   const source = await readFile(TEMPLATE_PATH);
@@ -461,6 +479,20 @@ async function applyTemplate(
       }
       return result;
     });
+  }
+
+  if (options?.activeTab !== undefined) {
+    updates.set("xl/workbook.xml", (xml) => setWorkbookActiveTab(xml, options.activeTab!));
+    for (const [sheetFile, selected] of [
+      ["xl/worksheets/sheet1.xml", options.activeTab === 0],
+      ["xl/worksheets/sheet2.xml", options.activeTab === 1],
+    ] as const) {
+      const existingUpdate = updates.get(sheetFile);
+      updates.set(sheetFile, (xml) => setSheetTabSelected(
+        existingUpdate ? existingUpdate(xml) : xml,
+        selected
+      ));
+    }
   }
 
   if (options?.dailyDetail) {
@@ -614,7 +646,7 @@ export async function createDailyReportExcel(input: DailyReportInput, userName: 
   const daily = buildDailyReportCells(input, userName);
   return applyTemplate(
     { "xl/worksheets/sheet1.xml": daily.cells },
-    { dailyActivityRanges: daily.activityRanges, dailyDetail: daily.detail }
+    { dailyActivityRanges: daily.activityRanges, dailyDetail: daily.detail, activeTab: 0 }
   );
 }
 
@@ -651,9 +683,9 @@ export async function createBusinessPlanExcel(
     // 計画対象日・同じ社員の日報があるときは、同じブックの日報シートにも反映します。
     const daily = buildDailyReportCells(dailyReport, userName);
     sheetUpdates["xl/worksheets/sheet1.xml"] = daily.cells;
-    return applyTemplate(sheetUpdates, { dailyActivityRanges: daily.activityRanges, dailyDetail: daily.detail });
+    return applyTemplate(sheetUpdates, { dailyActivityRanges: daily.activityRanges, dailyDetail: daily.detail, activeTab: 1 });
   }
 
   // 日報が未登録なら、日報シートには触れず業務計画書だけを出力します。
-  return applyTemplate(sheetUpdates);
+  return applyTemplate(sheetUpdates, { activeTab: 1 });
 }
