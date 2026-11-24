@@ -90,6 +90,9 @@ function updateZipEntries(zip: Buffer, updates: Map<string, (xml: string) => str
       const raw = method === 8 ? inflateRawSync(compressedData)
         : method === 0 ? Buffer.from(compressedData)
         : (() => { throw new Error(`未対応の圧縮方式です: ${method}`); })();
+      if (raw.length !== uncompressedSize) {
+        throw new Error(`Excelテンプレートの ${name} の展開サイズが一致しません。`);
+      }
       const changed = Buffer.from(update(raw.toString("utf8")), "utf8");
       const compressed = deflateRawSync(changed, { level: 9 });
       const checksum = crc32(changed);
