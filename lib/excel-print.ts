@@ -389,6 +389,42 @@ function addDetailSheetContentType(xml: string): string {
   if (updated === xml) throw new Error("作業明細シートのファイル形式を登録できません。");
   return updated;
 }
+async function applyTemplate(
+  sheetUpdates: Record<string, Record<string, CellValue>>,
+  options?: {
+    dailyActivityRanges?: DailyActivityRange[];
+    dailyDetail?: DailyDetailData;
+  }
+): Promise<Buffer> {
+  const source = await readFile(TEMPLATE_PATH);
+  const updates = new Map<string, (xml: string) => string>();
+  const additions = new Map<string, string>();
+
+  for (const [sheetFile, values] of Object.entries(sheetUpdates)) {
+    updates.set(sheetFile, (xml) => {
+      let result = xml;
+      if (sheetFile === "xl/worksheets/sheet1.xml") {
+        result = updateDailyActivityMerges(result, options?.dailyActivityRanges ?? []);
+      }
+      for (const [address, value] of Object.entries(values)) {
+        result = patchCell(result, address, value);
+      }
+      return result;
+    });
+  }
+
+  if (options?.dailyDetail) {
+    const detailRowCount = Math.max(1, options.dailyDetail.items.length);
+    const lastRow = 5 + detailRowCount;
+    updates.set("xl/workbook.xml", (xml) => addDetailSheetToWorkbook(xml, lastRow));
+    updates.set("xl/_rels/workbook.xml.rels", addDetailSheetRelationship);
+    updates.set("[Content_Types].xml", addDetailSheetContentType);
+    additions.set("xl/worksheets/sheet3.xml", buildDailyDetailSheetXml(options.dailyDetail));
+  }
+
+  return updateZipEntries(source, updates, additions);
+}
+
 function splitMinutes(value: number): [number, number] {
   return [Math.floor(value / 60), value % 60];
 }
