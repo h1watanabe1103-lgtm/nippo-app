@@ -326,12 +326,12 @@ function buildDailyDetailSheetXml(data: DailyDetailData): string {
     const rowHeight = Math.max(34, Math.min(120, 8 + estimatedLines * 14));
     rows.push(
       '<row r="' + row + '" ht="' + rowHeight + '" customHeight="1">' +
-        makeDetailCell("A" + row, index + 1, 2) +
-        makeDetailCell("B" + row, item.startTime, 2) +
-        makeDetailCell("C" + row, item.endTime, 2) +
+        makeDetailCell("A" + row, index + 1, 7) +
+        makeDetailCell("B" + row, item.startTime, 7) +
+        makeDetailCell("C" + row, item.endTime, 7) +
         makeDetailCell("D" + row, item.category, 171) +
         makeDetailCell("E" + row, item.content, 171) +
-        makeDetailCell("F" + row, durationText, 2) +
+        makeDetailCell("F" + row, durationText, 7) +
         makeDetailCell("G" + row, item.deliverable, 171) +
         makeDetailCell("H" + row, item.issueAndAction, 171) +
       "</row>"
