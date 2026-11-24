@@ -324,10 +324,47 @@ function addTaskUnderlineStyles(xml: string): string {
   const makeUnderlineStyle = (baseStyleId: number, fontId: number) => {
     const base = originalStyles[baseStyleId];
     if (!base) throw new Error("下線用セル書式の元定義がありません。");
-    if (/\bfontId="\d+"/.test(base)) {
-      return base.replace(/\bfontId="\d+"/, 'fontId="' + fontId + '"');
+
+    let style = /\bfontId="\d+"/.test(base)
+      ? base.replace(/\bfontId="\d+"/, 'fontId="' + fontId + '"')
+      : base.replace("<xf", '<xf fontId="' + fontId + '"');
+
+    // 下線は維持し、業務名セルだけを明示的に左揃えにします。
+    const alignmentSelfClosing = style.match(/<alignment\b[^>]*\/>/);
+    if (alignmentSelfClosing) {
+      const nextAlignment = /\bhorizontal="[^"]*"/.test(alignmentSelfClosing[0])
+        ? alignmentSelfClosing[0].replace(/\bhorizontal="[^"]*"/, 'horizontal="left"')
+        : alignmentSelfClosing[0].replace("/>", ' horizontal="left"/>');
+      style = style.replace(alignmentSelfClosing[0], nextAlignment);
+    } else {
+      const alignmentOpen = style.match(/<alignment\b[^>]*>/);
+      if (alignmentOpen) {
+        const nextAlignment = /\bhorizontal="[^"]*"/.test(alignmentOpen[0])
+          ? alignmentOpen[0].replace(/\bhorizontal="[^"]*"/, 'horizontal="left"')
+          : alignmentOpen[0].replace(">", ' horizontal="left">');
+        style = style.replace(alignmentOpen[0], nextAlignment);
+      } else if (style.endsWith("/>")) {
+        const xfOpening = style.match(/^<xf([^>]*)\/>$/);
+        if (!xfOpening) throw new Error("業務名セルの書式を左揃えに変更できません。");
+        const attributes = /\bapplyAlignment="[^"]*"/.test(xfOpening[1])
+          ? xfOpening[1].replace(/\bapplyAlignment="[^"]*"/, 'applyAlignment="1"')
+          : xfOpening[1] + ' applyAlignment="1"';
+        style = "<xf" + attributes + '><alignment horizontal="left"/></xf>';
+      } else {
+        const xfOpening = style.match(/^<xf([^>]*)>/);
+        if (!xfOpening) throw new Error("業務名セルの書式を左揃えに変更できません。");
+        const attributes = /\bapplyAlignment="[^"]*"/.test(xfOpening[1])
+          ? xfOpening[1].replace(/\bapplyAlignment="[^"]*"/, 'applyAlignment="1"')
+          : xfOpening[1] + ' applyAlignment="1"';
+        style = "<xf" + attributes + ">" +
+          style.slice(xfOpening[0].length).replace("</xf>", '<alignment horizontal="left"/></xf>');
+      }
     }
-    return base.replace("<xf", '<xf fontId="' + fontId + '"');
+
+    if (!/horizontal="left"/.test(style)) {
+      throw new Error("業務名セルの左揃え設定に失敗しました。");
+    }
+    return style;
   };
 
   const underlineStyles = [
