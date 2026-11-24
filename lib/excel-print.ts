@@ -391,31 +391,35 @@ function addDetailSheetContentType(xml: string): string {
 }
 
 function addDetailSheetAppProperties(xml: string): string {
-  const headingPairs = xml.match(/<HeadingPairs>\\s*<vt:vector size="4" baseType="variant">([\\s\\S]*?)<\\/vt:vector><\\/HeadingPairs>/);
-  if (!headingPairs) throw new Error("Excelブックのシート数メタデータを読み取れません。");
-
-  let pairs = headingPairs[1];
-  const firstCount = pairs.indexOf("<vt:i4>2</vt:i4>");
-  const secondCount = pairs.indexOf("<vt:i4>1</vt:i4>", firstCount + 1);
-  if (firstCount < 0 || secondCount < 0) {
-    throw new Error("Excelブックのシート数メタデータが想定と異なります。");
+  const headingPairs = xml.match(/<HeadingPairs>([\s\S]*?)<\/HeadingPairs>/);
+  const titles = xml.match(/<TitlesOfParts>([\s\S]*?)<\/TitlesOfParts>/);
+  if (!headingPairs || !titles) {
+    throw new Error("Excelブックのシート名メタデータを読み取れません。");
   }
+
+  const vector = headingPairs[1].match(/<vt:vector size="4" baseType="variant">([\s\S]*?)<\/vt:vector>/);
+  if (!vector) throw new Error("Excelブックのシート数メタデータを読み取れません。");
+  let pairs = vector[1];
+  const firstCount = pairs.indexOf("<vt:i4>2</vt:i4>");
+  if (firstCount < 0) throw new Error("Excelブックのシート数が想定と異なります。");
   pairs = pairs.slice(0, firstCount) + "<vt:i4>3</vt:i4>" +
     pairs.slice(firstCount + "<vt:i4>2</vt:i4>".length);
-  const nextSecond = pairs.indexOf("<vt:i4>1</vt:i4>", firstCount + 1);
-  pairs = pairs.slice(0, nextSecond) + "<vt:i4>2</vt:i4>" +
-    pairs.slice(nextSecond + "<vt:i4>1</vt:i4>".length);
-  let updated = xml.replace(headingPairs[0],
-    "<HeadingPairs><vt:vector size=\\"4\\" baseType=\\"variant\\">" + pairs +
-    "</vt:vector></HeadingPairs>");
+  const secondCount = pairs.indexOf("<vt:i4>1</vt:i4>", firstCount + 1);
+  if (secondCount < 0) throw new Error("Excelブックの名前付き一覧数が想定と異なります。");
+  pairs = pairs.slice(0, secondCount) + "<vt:i4>2</vt:i4>" +
+    pairs.slice(secondCount + "<vt:i4>1</vt:i4>".length);
 
-  const titles = updated.match(/<TitlesOfParts>\\s*<vt:vector size="3" baseType="lpstr">([\\s\\S]*?)<\\/vt:vector><\\/TitlesOfParts>/);
-  if (!titles) throw new Error("Excelブックのシート名メタデータを読み取れません。");
-  const titleParts = titles[1] +
+  const updatedHeadingPairs = "<HeadingPairs><vt:vector size=\"4\" baseType=\"variant\">" +
+    pairs + "</vt:vector></HeadingPairs>";
+  let updated = xml.replace(headingPairs[0], updatedHeadingPairs);
+
+  const titleVector = titles[1].match(/<vt:vector size="3" baseType="lpstr">([\s\S]*?)<\/vt:vector>/);
+  if (!titleVector) throw new Error("Excelブックのシート名一覧が想定と異なります。");
+  const titleParts = titleVector[1] +
     "<vt:lpstr>作業明細</vt:lpstr><vt:lpstr>作業明細!Print_Area</vt:lpstr>";
-  updated = updated.replace(titles[0],
-    "<TitlesOfParts><vt:vector size=\\"5\\" baseType=\\"lpstr\\">" + titleParts +
-    "</vt:vector></TitlesOfParts>");
+  const updatedTitles = "<TitlesOfParts><vt:vector size=\"5\" baseType=\"lpstr\">" +
+    titleParts + "</vt:vector></TitlesOfParts>";
+  updated = updated.replace(titles[0], updatedTitles);
   return updated;
 }
 
