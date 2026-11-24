@@ -194,226 +194,201 @@ interface DailyActivityRange {
   endRow: number;
 }
 
-function rewriteRowXml(
-  rowXml: string,
-  targetRow: number,
-  clearValues: boolean,
-  heightDivisor = 1
-): string {
-  let result = rowXml.replace(/<row\b([^>]*)>/, (_match, attributes: string) => {
-    let nextAttributes = attributes.replace(/\br="\d+"/, 'r="' + targetRow + '"');
-    const sourceHeight = nextAttributes.match(/\bht="([\d.]+)"/);
-    if (sourceHeight && heightDivisor > 1) {
-      // 元の行高を指定した分割数で配分し、15分行の高さを調整します。
-      const dividedHeight = Number(sourceHeight[1]) / heightDivisor;
-      nextAttributes = nextAttributes.replace(/\bht="[^"]*"/, 'ht="' + dividedHeight + '"');
-    }
-    return "<row" + nextAttributes + ">";
-  });
-  result = result.replace(/\br="([A-Z]{1,3})(\d+)"/g, (_match, column: string) => {
-    return 'r="' + column + targetRow + '"';
-  });
-  if (clearValues) {
-    // 元のセル書式・罫線・配置は残し、値だけ消します。
-    result = result.replace(/<c\b([^>]*)>[\s\S]*?<\/c>/g, (_match, attributes: string) => "<c" + attributes + "/>");
-  }
-  return result;
+interface DailyDetailItem {
+  startTime: string;
+  endTime: string;
+  category: string;
+  content: string;
+  deliverable: string;
+  issueAndAction: string;
+  durationMinutes: number;
 }
 
-function shiftMergeRows(reference: string, offset: number): string {
-  return reference.replace(/([A-Z]{1,3})(\d+)/g, (_match, column: string, rowText: string) => {
-    const row = Number(rowText);
-    return column + (row >= 36 ? row + offset : row);
-  });
+interface DailyDetailData {
+  targetDate: string;
+  userName: string;
+  reflection: string;
+  items: DailyDetailItem[];
 }
 
-function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange[]): string {
-  const sheetData = xml.match(/<sheetData>([\s\S]*?)<\/sheetData>/);
-  if (!sheetData) throw new Error("日報テンプレートの行データを読み取れません。");
+function templateRowForMinute(minute: number): number | null {
+  if (minute < 8 * 60 || minute >= 24 * 60) return null;
+  if (minute < 18 * 60) return 9 + Math.floor((minute - 8 * 60) / 30);
+  return 29 + Math.floor((minute - 18 * 60) / 60);
+}
 
-  const rows = sheetData[1].match(/<row\b[^>]*>(?:[\s\S]*?<\/row>)|<row\b[^>]*\/>/g) ?? [];
-  const expandedRows: Array<{ row: number; xml: string }> = [];
-
-  for (const source of rows) {
-    const rowMatch = source.match(/\br="(\d+)"/);
-    if (!rowMatch) continue;
-    const sourceRow = Number(rowMatch[1]);
-
-    if (sourceRow < 9) {
-      expandedRows.push({ row: sourceRow, xml: source });
-      continue;
-    }
-    if (sourceRow >= 9 && sourceRow <= 34) {
-      const copies = sourceRow <= 28 ? 2 : 4;
-      // 原紙の印刷上の高さを変えないよう、元の行の時間幅に合わせて分割します。
-      // 08:00～18:00は30分行を2分割、18:00～24:00は1時間行を4分割します。
-      const heightDivisor = sourceRow <= 28 ? 2 : 4;
-      const firstTarget = sourceRow <= 28
-        ? 9 + (sourceRow - 9) * 2
-        : 49 + (sourceRow - 29) * 4;
-      for (let index = 0; index < copies; index += 1) {
-        const targetRow = firstTarget + index;
-        expandedRows.push({
-          row: targetRow,
-          xml: rewriteRowXml(source, targetRow, true, heightDivisor),
-        });
-      }
-      continue;
-    }
-    if (sourceRow === 35) {
-      // 24:00の終端行は分割せず、原紙の行高・書式を維持します。
-      expandedRows.push({ row: 73, xml: rewriteRowXml(source, 73, true) });
-      continue;
-    }
-    expandedRows.push({
-      row: sourceRow + 38,
-      xml: rewriteRowXml(source, sourceRow + 38, false),
-    });
-  }
-
-  expandedRows.sort((a, b) => a.row - b.row);
-  const newSheetData = "<sheetData>" + expandedRows.map((item) => item.xml).join("") + "</sheetData>";
-  let result = xml.replace(sheetData[0], newSheetData);
-  result = result.replace(/<dimension ref="([^"]+)"/, (_match, reference: string) => {
-    return '<dimension ref="' + shiftMergeRows(reference, 38) + '"';
-  });
-
-  const mergeBlock = result.match(/<mergeCells\b[^>]*>[\s\S]*?<\/mergeCells>/);
+function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRange[]): string {
+  const mergeBlock = xml.match(/<mergeCells\b[^>]*>[\s\S]*?<\/mergeCells>/);
   if (!mergeBlock) throw new Error("日報テンプレートのセル結合情報を読み取れません。");
 
-  const existingMerges = Array.from(mergeBlock[0].matchAll(/<mergeCell ref="([^"]+)"\s*\/>/g))
-    .map((match) => match[1] as string);
-  const merges = existingMerges.flatMap((reference) => {
-    const rowNumbers = Array.from(reference.matchAll(/[A-Z]{1,3}(\d+)/g))
-      .map((match) => Number(match[1]));
-    if (rowNumbers.length === 0) return [];
-    const minRow = Math.min(...rowNumbers);
-    const maxRow = Math.max(...rowNumbers);
-    if (maxRow <= 8) return [reference];
-    if (minRow >= 36) return [shiftMergeRows(reference, 38)];
-    return [];
-  });
+  const fields = [
+    { start: "C", end: "F" },
+    { start: "G", end: "J" },
+    { start: "N", end: "O" },
+    { start: "P", end: "T" },
+  ];
+  const remove = new Set<string>();
+  const add: string[] = [];
 
-  const occupiedRows = new Set<number>();
-  for (const activity of activityRanges) {
-    const start = Math.max(9, activity.startRow);
-    const end = Math.min(72, activity.endRow);
-    if (end < start) continue;
-    for (let row = start; row <= end; row += 1) occupiedRows.add(row);
-    merges.push("C" + start + ":F" + end);
-    merges.push("G" + start + ":J" + end);
-    merges.push("N" + start + ":O" + end);
-    merges.push("P" + start + ":T" + end);
-  }
-
-  // 時刻欄は元の行高を保てるよう、分割前の時間幅で縦結合します。
-  // 08:00～18:00は元の30分行ごとに2区間、18:00～24:00は元の1時間行ごとに4区間です。
-  for (let sourceRow = 9; sourceRow <= 28; sourceRow += 1) {
-    const firstRow = 9 + (sourceRow - 9) * 2;
-    merges.push("A" + firstRow + ":B" + (firstRow + 1));
-  }
-  for (let sourceRow = 29; sourceRow <= 34; sourceRow += 1) {
-    const firstRow = 49 + (sourceRow - 29) * 4;
-    merges.push("A" + firstRow + ":B" + (firstRow + 3));
-  }
-  merges.push("A73:B73");
-
-  for (let row = 9; row <= 73; row += 1) {
-    if (!occupiedRows.has(row)) {
-      merges.push("C" + row + ":F" + row);
-      merges.push("G" + row + ":J" + row);
-      merges.push("N" + row + ":O" + row);
-      merges.push("P" + row + ":T" + row);
+  for (const range of activityRanges) {
+    if (range.endRow <= range.startRow) continue;
+    for (const field of fields) {
+      for (let row = range.startRow; row <= range.endRow; row += 1) {
+        remove.add(field.start + row + ":" + field.end + row);
+      }
+      add.push(field.start + range.startRow + ":" + field.end + range.endRow);
     }
   }
-  merges.push("U9:AB73");
 
-  const newMergeBlock = '<mergeCells count="' + merges.length + '">' +
-    merges.map((reference) => '<mergeCell ref="' + reference + '"/>').join("") +
+  if (add.length === 0) return xml;
+  const existing = Array.from(mergeBlock[0].matchAll(/<mergeCell ref="([^"]+)"\s*\/>/g))
+    .map((match) => match[1] as string)
+    .filter((reference) => !remove.has(reference));
+  const merged = [...existing, ...add];
+  const replacement = '<mergeCells count="' + merged.length + '">' +
+    merged.map((reference) => '<mergeCell ref="' + reference + '"/>').join("") +
     "</mergeCells>";
-  result = result.replace(mergeBlock[0], newMergeBlock);
-  return result;
+  return xml.replace(mergeBlock[0], replacement);
 }
 
-function adjustDailySheetLayout(xml: string): string {
-  // ブックを開いたときに「1ページ」の透かしが見える改ページプレビューを避けます。
-  let result = xml.replace(
-    /(<sheetView\b[^>]*\bview=")[^"]*"/,
-    (_match, prefix: string) => prefix + 'normal"'
-  );
-  // 用紙サイズ・向き・余白・印刷倍率は、原紙の設定をそのまま維持します。
-  return result;
+function makeDetailCell(address: string, value: CellValue, style: number): string {
+  const styleAttribute = ' s="' + style + '"';
+  if (typeof value === "number") {
+    return '<c r="' + address + '"' + styleAttribute + '><v>' +
+      (Number.isFinite(value) ? value : 0) + "</v></c>";
+  }
+  return '<c r="' + address + '"' + styleAttribute +
+    ' t="inlineStr"><is><t xml:space="preserve">' + escapeXml(value) +
+    "</t></is></c>";
 }
 
-function updateDailyPrintArea(xml: string): string {
-  const updated = xml.replace(
-    /(<definedName\b[^>]*name="_xlnm\.Print_Area"[^>]*>[^<]*\$AB\$)(\d+)(<\/definedName>)/,
-    (_match, prefix: string, rowText: string, suffix: string) =>
-      prefix + (Number(rowText) + 38) + suffix
+function estimateWrappedLines(value: string, width: number): number {
+  const lines = value.split(/\r?\n/);
+  return lines.reduce((total, line) => total + Math.max(1, Math.ceil(Array.from(line).length / width)), 0);
+}
+
+function buildDailyDetailSheetXml(data: DailyDetailData): string {
+  const rows: string[] = [];
+  const title = "作業内容・時間詳細";
+  const metaDate = data.targetDate.replace(/-/g, "/");
+  const headers = ["No.", "開始", "終了", "作業分類", "作業内容", "作業時間", "成果物", "問題点と対策"];
+
+  rows.push(
+    '<row r="1" ht="28" customHeight="1">' +
+      makeDetailCell("A1", title, 118) +
+    "</row>"
   );
-  if (updated === xml) throw new Error("日報の印刷範囲を更新できません。");
+  rows.push(
+    '<row r="2" ht="22" customHeight="1">' +
+      makeDetailCell("A2", "対象日", 45) +
+      makeDetailCell("B2", metaDate, 45) +
+      makeDetailCell("D2", "氏名", 45) +
+      makeDetailCell("E2", data.userName, 45) +
+    "</row>"
+  );
+  rows.push(
+    '<row r="3" ht="54" customHeight="1">' +
+      makeDetailCell("A3", "一日の反省及び所感", 45) +
+      makeDetailCell("B3", data.reflection || "", 17) +
+    "</row>"
+  );
+  rows.push(
+    '<row r="5" ht="24" customHeight="1">' +
+      headers.map((header, index) => makeDetailCell(
+        String.fromCharCode(65 + index) + "5", header, 2
+      )).join("") +
+    "</row>"
+  );
+
+  const detailItems = [...data.items].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const items = detailItems.length > 0 ? detailItems : [{
+    startTime: "",
+    endTime: "",
+    category: "",
+    content: "作業項目はありません。",
+    deliverable: "",
+    issueAndAction: "",
+    durationMinutes: 0,
+  }];
+
+  items.forEach((item, index) => {
+    const row = index + 6;
+    const durationHours = Math.floor(item.durationMinutes / 60);
+    const durationRemainder = item.durationMinutes % 60;
+    const durationText = durationHours > 0
+      ? durationHours + "時間" + (durationRemainder > 0 ? durationRemainder + "分" : "")
+      : durationRemainder + "分";
+    const estimatedLines = Math.max(
+      estimateWrappedLines(item.content, 34),
+      estimateWrappedLines(item.deliverable, 22),
+      estimateWrappedLines(item.issueAndAction, 34),
+    );
+    const rowHeight = Math.max(34, Math.min(120, 8 + estimatedLines * 14));
+    rows.push(
+      '<row r="' + row + '" ht="' + rowHeight + '" customHeight="1">' +
+        makeDetailCell("A" + row, index + 1, 2) +
+        makeDetailCell("B" + row, item.startTime, 2) +
+        makeDetailCell("C" + row, item.endTime, 2) +
+        makeDetailCell("D" + row, item.category, 17) +
+        makeDetailCell("E" + row, item.content, 17) +
+        makeDetailCell("F" + row, durationText, 2) +
+        makeDetailCell("G" + row, item.deliverable, 17) +
+        makeDetailCell("H" + row, item.issueAndAction, 17) +
+      "</row>"
+    );
+  });
+
+  const lastRow = 5 + items.length;
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
+      '<dimension ref="A1:H' + lastRow + '"/>' +
+      '<sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews>' +
+      '<sheetFormatPr defaultRowHeight="18"/>' +
+      '<cols>' +
+        '<col min="1" max="1" width="6" customWidth="1"/>' +
+        '<col min="2" max="3" width="10" customWidth="1"/>' +
+        '<col min="4" max="4" width="17" customWidth="1"/>' +
+        '<col min="5" max="5" width="36" customWidth="1"/>' +
+        '<col min="6" max="6" width="13" customWidth="1"/>' +
+        '<col min="7" max="7" width="24" customWidth="1"/>' +
+        '<col min="8" max="8" width="36" customWidth="1"/>' +
+      '</cols>' +
+      '<sheetData>' + rows.join("") + '</sheetData>' +
+      '<mergeCells count="2"><mergeCell ref="A1:H1"/><mergeCell ref="B3:H3"/></mergeCells>' +
+      '<pageMargins left="0.3" right="0.3" top="0.45" bottom="0.45" header="0.15" footer="0.15"/>' +
+      '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
+    "</worksheet>";
+}
+
+function addDetailSheetToWorkbook(xml: string, lastRow: number): string {
+  if (xml.includes('name="作業明細"')) return xml;
+  const sheetTag = '<sheet name="作業明細" sheetId="3" r:id="rId6"/>';
+  const withSheet = xml.replace("</sheets>", sheetTag + "</sheets>");
+  if (withSheet === xml) throw new Error("Excelブックに作業明細シートを追加できません。");
+
+  const printArea = '<definedName name="_xlnm.Print_Area" localSheetId="2">作業明細!$A$1:$H$' +
+    lastRow + "</definedName>";
+  const withPrintArea = withSheet.replace("</definedNames>", printArea + "</definedNames>");
+  if (withPrintArea === withSheet) throw new Error("作業明細シートの印刷範囲を設定できません。");
+  return withPrintArea;
+}
+
+function addDetailSheetRelationship(xml: string): string {
+  if (xml.includes('Target="worksheets/sheet3.xml"')) return xml;
+  const relationship = '<Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>';
+  const updated = xml.replace("</Relationships>", relationship + "</Relationships>");
+  if (updated === xml) throw new Error("作業明細シートの参照を追加できません。");
   return updated;
 }
 
-function adjustBusinessPlanColumnWidths(xml: string): string {
-  const colsBlock = xml.match(/<cols>([\s\S]*?)<\/cols>/);
-  if (!colsBlock) throw new Error("業務計画書の列幅情報がありません。");
-
-  let cols = colsBlock[1];
-  const durationColumn = cols.match(/<col\b(?=[^>]*\bmin="4")(?=[^>]*\bmax="5")[^>]*\/>/);
-  const remarksColumn = cols.match(/<col\b(?=[^>]*\bmin="7")(?=[^>]*\bmax="7")[^>]*\/>/);
-  if (!durationColumn || !remarksColumn) {
-    throw new Error("業務計画書の所要時間・備考列を特定できません。");
-  }
-
-  const makeColumn = (source: string, min: number, max: number, width: number) =>
-    source
-      .replace(/\bmin="[^"]*"/, 'min="' + min + '"')
-      .replace(/\bmax="[^"]*"/, 'max="' + max + '"')
-      .replace(/\bwidth="[^"]*"/, 'width="' + width + '"');
-
-  // 所要時間(D列)を広げ、予工数(E列)と備考(G列)を少し調整して原紙全体の幅を維持します。
-  cols = cols.replace(
-    durationColumn[0],
-    makeColumn(durationColumn[0], 4, 4, 14.5) +
-      makeColumn(durationColumn[0], 5, 5, 5.2)
-  );
-  cols = cols.replace(
-    remarksColumn[0],
-    makeColumn(remarksColumn[0], 7, 7, 17.9)
-  );
-
-  return xml.replace(colsBlock[0], "<cols>" + cols + "</cols>");
+function addDetailSheetContentType(xml: string): string {
+  if (xml.includes('PartName="/xl/worksheets/sheet3.xml"')) return xml;
+  const override = '<Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+  const updated = xml.replace("</Types>", override + "</Types>");
+  if (updated === xml) throw new Error("作業明細シートのファイル形式を登録できません。");
+  return updated;
 }
-
-async function applyTemplate(
-  sheetUpdates: Record<string, Record<string, CellValue>>,
-  options?: { dailyActivityRanges?: DailyActivityRange[] }
-): Promise<Buffer> {
-  const source = await readFile(TEMPLATE_PATH);
-  const updates = new Map<string, (xml: string) => string>();
-  for (const [sheetFile, values] of Object.entries(sheetUpdates)) {
-    updates.set(sheetFile, (xml) => {
-      let result = xml;
-      if (sheetFile.endsWith("sheet1.xml")) {
-        result = expandDailyScheduleRows(result, options?.dailyActivityRanges ?? []);
-        result = adjustDailySheetLayout(result);
-      }
-      if (sheetFile.endsWith("sheet2.xml")) {
-        result = adjustBusinessPlanColumnWidths(result);
-      }
-      for (const [address, value] of Object.entries(values)) {
-        result = patchCell(result, address, value);
-      }
-      return result;
-    });
-  }
-  if (sheetUpdates["xl/worksheets/sheet1.xml"]) {
-    updates.set("xl/workbook.xml", updateDailyPrintArea);
-  }
-  return updateZipEntries(source, updates);
-}
-
 function splitMinutes(value: number): [number, number] {
   return [Math.floor(value / 60), value % 60];
 }
