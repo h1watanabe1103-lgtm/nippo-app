@@ -554,7 +554,7 @@ export async function createDailyReportExcel(input: DailyReportInput, userName: 
   const daily = buildDailyReportCells(input, userName);
   return applyTemplate(
     { "xl/worksheets/sheet1.xml": daily.cells },
-    { dailyActivityRanges: daily.activityRanges }
+    { dailyActivityRanges: daily.activityRanges, dailyDetail: daily.detail }
   );
 }
 
@@ -591,7 +591,7 @@ export async function createBusinessPlanExcel(
     // 計画対象日・同じ社員の日報があるときは、同じブックの日報シートにも反映します。
     const daily = buildDailyReportCells(dailyReport, userName);
     sheetUpdates["xl/worksheets/sheet1.xml"] = daily.cells;
-    return applyTemplate(sheetUpdates, { dailyActivityRanges: daily.activityRanges });
+    return applyTemplate(sheetUpdates, { dailyActivityRanges: daily.activityRanges, dailyDetail: daily.detail });
   }
 
   // 日報が未登録なら、日報シートには触れず業務計画書だけを出力します。
