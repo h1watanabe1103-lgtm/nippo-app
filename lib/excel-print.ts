@@ -279,12 +279,18 @@ function addDailyReportStyles(xml: string): string {
 }
 
 function addTaskUnderlineStyles(xml: string): string {
-  const fontsBlock = xml.match(/<fonts count="(\d+)">([\s\S]*?)<\/fonts>/);
-  const xfsBlock = xml.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
-  if (!fontsBlock || !xfsBlock) throw new Error("Excelテンプレートのフォント・セル書式を読み取れません。");
+  // 原紙のfontsタグにはx14ac:knownFontsなどの属性があるため、
+  // count属性だけでなく、開始タグ全体を読み取って既存属性を保持します。
+  const fontsBlock = xml.match(/<fonts\b([^>]*)>([\s\S]*?)<\/fonts>/);
+  const xfsBlock = xml.match(/<cellXfs\b([^>]*)>([\s\S]*?)<\/cellXfs>/);
+  const fontCountMatch = fontsBlock?.[1].match(/\bcount="(\d+)"/);
+  const xfCountMatch = xfsBlock?.[1].match(/\bcount="(\d+)"/);
+  if (!fontsBlock || !xfsBlock || !fontCountMatch || !xfCountMatch) {
+    throw new Error("Excelテンプレートのフォント・セル書式を読み取れません。");
+  }
 
-  const fontCount = Number(fontsBlock[1]);
-  const xfCount = Number(xfsBlock[1]);
+  const fontCount = Number(fontCountMatch[1]);
+  const xfCount = Number(xfCountMatch[1]);
   if (fontCount !== 8 || xfCount !== 172) {
     throw new Error("Excelテンプレートの書式数が想定と異なります。");
   }
@@ -305,7 +311,8 @@ function addTaskUnderlineStyles(xml: string): string {
 
   // 作業名セルの元の文字サイズ・書体を維持し、下線だけを追加します。
   const underlinedFonts = [makeUnderlineFont(3), makeUnderlineFont(0)];
-  const updatedFonts = '<fonts count="10">' +
+  const updatedFontsAttributes = fontsBlock[1].replace(/\bcount="\d+"/, 'count="10"');
+  const updatedFonts = "<fonts" + updatedFontsAttributes + ">" +
     fontsBlock[2] + underlinedFonts.join("") + "</fonts>";
 
   const originalStyles = Array.from(xfsBlock[2].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g))
@@ -327,7 +334,8 @@ function addTaskUnderlineStyles(xml: string): string {
     makeUnderlineStyle(3, 8),
     makeUnderlineStyle(165, 9),
   ];
-  const updatedXfs = '<cellXfs count="174">' +
+  const updatedXfsAttributes = xfsBlock[1].replace(/\bcount="\d+"/, 'count="174"');
+  const updatedXfs = "<cellXfs" + updatedXfsAttributes + ">" +
     xfsBlock[2] + underlineStyles.join("") + "</cellXfs>";
 
   return xml.replace(fontsBlock[0], updatedFonts).replace(xfsBlock[0], updatedXfs);
