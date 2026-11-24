@@ -562,9 +562,9 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
 } {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
-    X1: year, W1: "年",
-    Z1: month, Y1: "月",
-    AB1: day, AA1: "日",
+    W1: year, X1: "年",
+    Y1: month, Z1: "月",
+    AA1: day, AB1: "日",
     X2: userName,
     A35: "24:00",
   };
