@@ -286,8 +286,12 @@ function buildDailyDetailSheetXml(data: DailyDetailData): string {
       makeDetailCell("E2", data.userName, 76) +
     "</row>"
   );
+  const reflectionHeight = Math.max(
+    54,
+    Math.min(240, 8 + estimateWrappedLines(data.reflection || "", 66) * 14)
+  );
   rows.push(
-    '<row r="3" ht="54" customHeight="1">' +
+    '<row r="3" ht="' + reflectionHeight + '" customHeight="1">' +
       makeDetailCell("A3", "一日の反省及び所感", 76) +
       makeDetailCell("B3", data.reflection || "", 171) +
     "</row>"
@@ -319,9 +323,9 @@ function buildDailyDetailSheetXml(data: DailyDetailData): string {
       ? durationHours + "時間" + (durationRemainder > 0 ? durationRemainder + "分" : "")
       : durationRemainder + "分";
     const estimatedLines = Math.max(
-      estimateWrappedLines(item.content, 34),
-      estimateWrappedLines(item.deliverable, 22),
-      estimateWrappedLines(item.issueAndAction, 34),
+      estimateWrappedLines(item.content, 18),
+      estimateWrappedLines(item.deliverable, 12),
+      estimateWrappedLines(item.issueAndAction, 18),
     );
     const rowHeight = Math.max(34, Math.min(120, 8 + estimatedLines * 14));
     rows.push(
