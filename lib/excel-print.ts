@@ -355,26 +355,40 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     placements.push({ item, range: { startRow, endRow }, durationMinutes: end - start });
   }
 
-  const placementsByRow = new Map<number, Placement[]>();
-  for (const placement of placements) {
+  const rowOccupancy = new Map<number, number[]>();
+  placements.forEach((placement, index) => {
+    for (let row = placement.range.startRow; row <= placement.range.endRow; row += 1) {
+      const occupants = rowOccupancy.get(row) ?? [];
+      occupants.push(index);
+      rowOccupancy.set(row, occupants);
+    }
+  });
+
+  const overlappingItems = new Set<number>();
+  for (const occupants of rowOccupancy.values()) {
+    if (occupants.length > 1) occupants.forEach((index) => overlappingItems.add(index));
+  }
+
+  const placementsByRow = new Map<number, Array<{ placement: Placement; index: number }>>();
+  placements.forEach((placement, index) => {
     const row = placement.range.startRow;
     const rowItems = placementsByRow.get(row) ?? [];
-    rowItems.push(placement);
+    rowItems.push({ placement, index });
     placementsByRow.set(row, rowItems);
-  }
+  });
 
   const activityRanges: DailyActivityRange[] = [];
   for (const [row, rowItems] of placementsByRow) {
-    const categories = rowItems.map(({ item }) => item.category).filter(Boolean);
-    const contents = rowItems.map(({ item }) => item.content).filter(Boolean);
-    const durations = rowItems.map(({ durationMinutes }) => {
-      const [hours, minutes] = splitMinutes(durationMinutes);
+    const categories = rowItems.map(({ placement }) => placement.item.category).filter(Boolean);
+    const contents = rowItems.map(({ placement }) => placement.item.content).filter(Boolean);
+    const durations = rowItems.map(({ placement }) => {
+      const [hours, minutes] = splitMinutes(placement.durationMinutes);
       return hours
         ? hours + "時間" + (minutes ? minutes + "分" : "")
         : minutes + "分";
     });
-    const deliverables = rowItems.map(({ item }) => item.deliverable).filter(Boolean);
-    const issues = rowItems.map(({ item }) => item.issueAndAction).filter(Boolean);
+    const deliverables = rowItems.map(({ placement }) => placement.item.deliverable).filter(Boolean);
+    const issues = rowItems.map(({ placement }) => placement.item.issueAndAction).filter(Boolean);
 
     cells["C" + row] = categories.join("\n");
     cells["G" + row] = contents.join("\n");
@@ -382,11 +396,12 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     cells["N" + row] = deliverables.join("\n");
     cells["P" + row] = issues.join("\n");
 
-    // 同じ開始行に複数件ある場合は、同じ原紙セル内で改行してすべて表示します。
-    // 1件だけで複数時間枠にまたがる場合のみ、原紙のセル結合を使います。
-    if (rowItems.length === 1 && rowItems[0].range.endRow > rowItems[0].range.startRow) {
-      activityRanges.push(rowItems[0].range);
-    }
+    // 時間帯が重なる作業は結合セルを作らず、各開始行の原紙セルに記録します。
+    rowItems.forEach(({ placement, index }) => {
+      if (!overlappingItems.has(index) && placement.range.endRow > placement.range.startRow) {
+        activityRanges.push(placement.range);
+      }
+    });
   }
 
   const summary = calculateSummary(input.items, input.lateEarlyOutMinutes);
