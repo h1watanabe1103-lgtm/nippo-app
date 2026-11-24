@@ -287,13 +287,17 @@ function addTaskDividerStyles(xml: string): string {
     throw new Error("Excelテンプレートのセル書式定義数が一致しません。");
   }
   const dividerStyles = styleEntries.map((style) => {
-    const borderId = Number(style.match(/\bborderId="(\d+)"/)?.[1] ?? "0");
-    const dividerBorderId = borderCount + borderId;
+    const existingBorderId = style.match(/\bborderId="(\d+)"/);
+    const originalBorderId = Number(existingBorderId?.[1] ?? "0");
+    const dividerBorderId = borderCount + originalBorderId;
+
+    // 既存のborderIdがある場合は置換し、ない場合だけ追加します。
+    // self-closingのxfでも属性を重複させないよう、分岐を共通化します。
+    if (existingBorderId) {
+      return style.replace(/\bborderId="\d+"/, 'borderId="' + dividerBorderId + '"');
+    }
     if (style.endsWith("/>")) {
       return style.replace(/\s*\/>$/, ' borderId="' + dividerBorderId + '"/>');
-    }
-    if (/\bborderId="\d+"/.test(style)) {
-      return style.replace(/\bborderId="\d+"/, 'borderId="' + dividerBorderId + '"');
     }
     return style.replace("<xf", '<xf borderId="' + dividerBorderId + '"');
   });
