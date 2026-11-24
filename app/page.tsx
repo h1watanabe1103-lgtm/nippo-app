@@ -5,6 +5,7 @@ export const dynamic = "force-dynamic";
 
 type ReportRow = {
   id: number;
+  userId: number;
   userName: string;
   targetDate: string;
   reportStatus: string;
@@ -15,7 +16,7 @@ type ReportRow = {
 export default async function DailyReportListPage() {
   const db = await getDb();
   const statement = db.prepare(`
-    SELECT dr.id, u.name AS userName, dr.target_date AS targetDate,
+    SELECT dr.id, dr.user_id AS userId, u.name AS userName, dr.target_date AS targetDate,
            dr.report_status AS reportStatus, dr.plan_status AS planStatus, dr.reflection
     FROM daily_reports dr
     JOIN users u ON u.id = dr.user_id
@@ -49,17 +50,25 @@ export default async function DailyReportListPage() {
         <div className="overflow-x-auto rounded-xl border bg-white">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-100">
-              <tr><th className="p-4">対象日</th><th className="p-4">氏名</th><th className="p-4">状態</th><th className="p-4">所感</th></tr>
+              <tr><th className="p-4">対象日</th><th className="p-4">氏名</th><th className="p-4">状態</th><th className="p-4">所感</th><th className="p-4">操作</th></tr>
             </thead>
             <tbody className="divide-y">
               {reports.length === 0 ? (
-                <tr><td colSpan={4} className="p-8 text-center text-slate-500">日報はまだありません。</td></tr>
+                <tr><td colSpan={5} className="p-8 text-center text-slate-500">日報はまだありません。</td></tr>
               ) : reports.map((report) => (
                 <tr key={report.id}>
                   <td className="p-4">{report.targetDate}</td>
                   <td className="p-4">{report.userName}</td>
                   <td className="p-4">{report.reportStatus === "submitted" ? "日報提出済み" : report.planStatus === "saved" ? "計画保存済み" : "下書き"}</td>
                   <td className="max-w-sm truncate p-4">{report.reflection}</td>
+                  <td className="p-4">
+                    <Link
+                      href={`/reports/new?date=${encodeURIComponent(report.targetDate)}&userId=${report.userId}`}
+                      className="font-semibold text-blue-700 hover:underline"
+                    >
+                      編集・印刷
+                    </Link>
+                  </td>
                 </tr>
               ))}
             </tbody>
