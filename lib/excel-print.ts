@@ -300,7 +300,7 @@ function buildDailyDetailSheetXml(data: DailyDetailData): string {
   rows.push(
     '<row r="3" ht="' + reflectionHeight + '" customHeight="1">' +
       makeDetailCell("A3", "一日の反省及び所感", 76) +
-      makeDetailCell("B3", data.reflection || "", 171) +
+      makeDetailCell("D3", data.reflection || "", 171) +
     "</row>"
   );
   rows.push(
@@ -366,7 +366,7 @@ function buildDailyDetailSheetXml(data: DailyDetailData): string {
         '<col min="8" max="8" width="36" customWidth="1"/>' +
       '</cols>' +
       '<sheetData>' + rows.join("") + '</sheetData>' +
-      '<mergeCells count="2"><mergeCell ref="A1:H1"/><mergeCell ref="B3:H3"/></mergeCells>' +
+      '<mergeCells count="3"><mergeCell ref="A1:H1"/><mergeCell ref="A3:C3"/><mergeCell ref="D3:H3"/></mergeCells>' +
       '<pageMargins left="0.3" right="0.3" top="0.45" bottom="0.45" header="0.15" footer="0.15"/>' +
       '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
     "</worksheet>";
@@ -449,7 +449,9 @@ function addDetailSheetStyles(xml: string): string {
 function setSheetTabSelected(xml: string, selected: boolean): string {
   const view = xml.match(/<sheetView\b[^>]*>/);
   if (!view) throw new Error("Excelシートの表示設定を読み取れません。");
-  let next = view[0].replace(/\s+tabSelected="[^"]*"/, "");
+  let next = view[0]
+    .replace(/\s+tabSelected="[^"]*"/, "")
+    .replace(/\bview="[^"]*"/, 'view="normal"');
   if (selected) {
     next = next.replace("<sheetView", '<sheetView tabSelected="1"');
   }
@@ -634,12 +636,14 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   const [workHours, workMinutes] = splitMinutes(summary.workMinutes);
   const [earlyHours, earlyMinutes] = splitMinutes(summary.earlyOvertimeMinutes);
   const [netHours, netMinutes] = splitMinutes(summary.netWorkMinutes);
+  // 原紙では36行目が数値欄、37行目が「時間」「分」の単位表示です。
+  // 単位ラベルを上書きしないよう、集計値は36行目へ出力します。
   Object.assign(cells, {
-    D37: workHours, F37: workMinutes,
-    J37: earlyHours, L37: earlyMinutes,
-    R37: input.lateEarlyOutMinutes,
-    V37: netHours, X37: netMinutes,
-    AB37: summary.idleMinutes,
+    D36: workHours, F36: workMinutes,
+    J36: earlyHours, L36: earlyMinutes,
+    R36: input.lateEarlyOutMinutes,
+    V36: netHours, X36: netMinutes,
+    AB36: summary.idleMinutes,
   });
 
   return {
