@@ -201,23 +201,6 @@ interface DailyActivityRange {
   endRow: number;
 }
 
-interface DailyDetailItem {
-  startTime: string;
-  endTime: string;
-  category: string;
-  content: string;
-  deliverable: string;
-  issueAndAction: string;
-  durationMinutes: number;
-}
-
-interface DailyDetailData {
-  targetDate: string;
-  userName: string;
-  reflection: string;
-  items: DailyDetailItem[];
-}
-
 function templateRowForMinute(minute: number): number | null {
   if (minute < 8 * 60 || minute >= 24 * 60) return null;
   if (minute < 18 * 60) return 9 + Math.floor((minute - 8 * 60) / 30);
@@ -258,194 +241,6 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
   return xml.replace(mergeBlock[0], replacement);
 }
 
-function makeDetailCell(address: string, value: CellValue, style: number): string {
-  const styleAttribute = ' s="' + style + '"';
-  if (typeof value === "number") {
-    return '<c r="' + address + '"' + styleAttribute + '><v>' +
-      (Number.isFinite(value) ? value : 0) + "</v></c>";
-  }
-  return '<c r="' + address + '"' + styleAttribute +
-    ' t="inlineStr"><is><t xml:space="preserve">' + escapeXml(value) +
-    "</t></is></c>";
-}
-
-function estimateWrappedLines(value: string, width: number): number {
-  const lines = value.split(/\r?\n/);
-  return lines.reduce((total, line) => total + Math.max(1, Math.ceil(Array.from(line).length / width)), 0);
-}
-
-function buildDailyDetailSheetXml(data: DailyDetailData): string {
-  const rows: string[] = [];
-  const title = "作業内容・時間詳細";
-  const metaDate = data.targetDate.replace(/-/g, "/");
-  const headers = ["No.", "開始", "終了", "作業分類", "作業内容", "作業時間", "成果物", "問題点と対策"];
-
-  rows.push(
-    '<row r="1" ht="28" customHeight="1">' +
-      makeDetailCell("A1", title, 118) +
-    "</row>"
-  );
-  rows.push(
-    '<row r="2" ht="22" customHeight="1">' +
-      makeDetailCell("A2", "対象日", 76) +
-      makeDetailCell("B2", metaDate, 76) +
-      makeDetailCell("D2", "氏名", 76) +
-      makeDetailCell("E2", data.userName, 76) +
-    "</row>"
-  );
-  const reflectionHeight = Math.max(
-    54,
-    Math.min(240, 8 + estimateWrappedLines(data.reflection || "", 66) * 14)
-  );
-  rows.push(
-    '<row r="3" ht="' + reflectionHeight + '" customHeight="1">' +
-      makeDetailCell("A3", "一日の反省及び所感", 76) +
-      makeDetailCell("D3", data.reflection || "", 171) +
-    "</row>"
-  );
-  rows.push(
-    '<row r="5" ht="24" customHeight="1">' +
-      headers.map((header, index) => makeDetailCell(
-        String.fromCharCode(65 + index) + "5", header, 172
-      )).join("") +
-    "</row>"
-  );
-
-  const detailItems = [...data.items].sort((a, b) => a.startTime.localeCompare(b.startTime));
-  const items = detailItems.length > 0 ? detailItems : [{
-    startTime: "",
-    endTime: "",
-    category: "",
-    content: "作業項目はありません。",
-    deliverable: "",
-    issueAndAction: "",
-    durationMinutes: 0,
-  }];
-
-  items.forEach((item, index) => {
-    const row = index + 6;
-    const durationHours = Math.floor(item.durationMinutes / 60);
-    const durationRemainder = item.durationMinutes % 60;
-    const durationText = durationHours > 0
-      ? durationHours + "時間" + (durationRemainder > 0 ? durationRemainder + "分" : "")
-      : durationRemainder + "分";
-    const estimatedLines = Math.max(
-      estimateWrappedLines(item.content, 18),
-      estimateWrappedLines(item.deliverable, 12),
-      estimateWrappedLines(item.issueAndAction, 18),
-    );
-    const rowHeight = Math.max(34, Math.min(120, 8 + estimatedLines * 14));
-    rows.push(
-      '<row r="' + row + '" ht="' + rowHeight + '" customHeight="1">' +
-        makeDetailCell("A" + row, index + 1, 7) +
-        makeDetailCell("B" + row, item.startTime, 7) +
-        makeDetailCell("C" + row, item.endTime, 7) +
-        makeDetailCell("D" + row, item.category, 171) +
-        makeDetailCell("E" + row, item.content, 171) +
-        makeDetailCell("F" + row, durationText, 7) +
-        makeDetailCell("G" + row, item.deliverable, 171) +
-        makeDetailCell("H" + row, item.issueAndAction, 171) +
-      "</row>"
-    );
-  });
-
-  const lastRow = 5 + items.length;
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-      '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
-      '<dimension ref="A1:H' + lastRow + '"/>' +
-      '<sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews>' +
-      '<sheetFormatPr defaultRowHeight="18"/>' +
-      '<cols>' +
-        '<col min="1" max="1" width="6" customWidth="1"/>' +
-        '<col min="2" max="3" width="10" customWidth="1"/>' +
-        '<col min="4" max="4" width="17" customWidth="1"/>' +
-        '<col min="5" max="5" width="36" customWidth="1"/>' +
-        '<col min="6" max="6" width="13" customWidth="1"/>' +
-        '<col min="7" max="7" width="24" customWidth="1"/>' +
-        '<col min="8" max="8" width="36" customWidth="1"/>' +
-      '</cols>' +
-      '<sheetData>' + rows.join("") + '</sheetData>' +
-      '<mergeCells count="3"><mergeCell ref="A1:H1"/><mergeCell ref="A3:C3"/><mergeCell ref="D3:H3"/></mergeCells>' +
-      '<pageMargins left="0.3" right="0.3" top="0.45" bottom="0.45" header="0.15" footer="0.15"/>' +
-      '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
-    "</worksheet>";
-}
-
-function addDetailSheetToWorkbook(xml: string, lastRow: number): string {
-  if (xml.includes('name="作業明細"')) return xml;
-  const sheetTag = '<sheet name="作業明細" sheetId="3" r:id="rId6"/>';
-  const withSheet = xml.replace("</sheets>", sheetTag + "</sheets>");
-  if (withSheet === xml) throw new Error("Excelブックに作業明細シートを追加できません。");
-
-  const printArea = '<definedName name="_xlnm.Print_Area" localSheetId="2">作業明細!$A$1:$H$' +
-    lastRow + "</definedName>";
-  const withPrintArea = withSheet.replace("</definedNames>", printArea + "</definedNames>");
-  if (withPrintArea === withSheet) throw new Error("作業明細シートの印刷範囲を設定できません。");
-  return withPrintArea;
-}
-
-function addDetailSheetRelationship(xml: string): string {
-  if (xml.includes('Target="worksheets/sheet3.xml"')) return xml;
-  const relationship = '<Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>';
-  const updated = xml.replace("</Relationships>", relationship + "</Relationships>");
-  if (updated === xml) throw new Error("作業明細シートの参照を追加できません。");
-  return updated;
-}
-
-function addDetailSheetContentType(xml: string): string {
-  if (xml.includes('PartName="/xl/worksheets/sheet3.xml"')) return xml;
-  const override = '<Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
-  const updated = xml.replace("</Types>", override + "</Types>");
-  if (updated === xml) throw new Error("作業明細シートのファイル形式を登録できません。");
-  return updated;
-}
-
-function addDetailSheetAppProperties(xml: string): string {
-  const headingPairs = xml.match(/<HeadingPairs>([\s\S]*?)<\/HeadingPairs>/);
-  const titles = xml.match(/<TitlesOfParts>([\s\S]*?)<\/TitlesOfParts>/);
-  if (!headingPairs || !titles) {
-    throw new Error("Excelブックのシート名メタデータを読み取れません。");
-  }
-
-  const vector = headingPairs[1].match(/<vt:vector size="4" baseType="variant">([\s\S]*?)<\/vt:vector>/);
-  if (!vector) throw new Error("Excelブックのシート数メタデータを読み取れません。");
-  let pairs = vector[1];
-  const firstCount = pairs.indexOf("<vt:i4>2</vt:i4>");
-  if (firstCount < 0) throw new Error("Excelブックのシート数が想定と異なります。");
-  pairs = pairs.slice(0, firstCount) + "<vt:i4>3</vt:i4>" +
-    pairs.slice(firstCount + "<vt:i4>2</vt:i4>".length);
-  const secondCount = pairs.indexOf("<vt:i4>1</vt:i4>", firstCount + 1);
-  if (secondCount < 0) throw new Error("Excelブックの名前付き一覧数が想定と異なります。");
-  pairs = pairs.slice(0, secondCount) + "<vt:i4>2</vt:i4>" +
-    pairs.slice(secondCount + "<vt:i4>1</vt:i4>".length);
-
-  const updatedHeadingPairs = "<HeadingPairs><vt:vector size=\"4\" baseType=\"variant\">" +
-    pairs + "</vt:vector></HeadingPairs>";
-  let updated = xml.replace(headingPairs[0], updatedHeadingPairs);
-
-  const titleVector = titles[1].match(/<vt:vector size="3" baseType="lpstr">([\s\S]*?)<\/vt:vector>/);
-  if (!titleVector) throw new Error("Excelブックのシート名一覧が想定と異なります。");
-  const titleParts = titleVector[1] +
-    "<vt:lpstr>作業明細</vt:lpstr><vt:lpstr>作業明細!Print_Area</vt:lpstr>";
-  const updatedTitles = "<TitlesOfParts><vt:vector size=\"5\" baseType=\"lpstr\">" +
-    titleParts + "</vt:vector></TitlesOfParts>";
-  updated = updated.replace(titles[0], updatedTitles);
-  return updated;
-}
-
-function addDetailSheetStyles(xml: string): string {
-  const cellXfs = xml.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
-  if (!cellXfs) throw new Error("Excelテンプレートのセル書式を読み取れません。");
-  const currentCount = Number(cellXfs[1]);
-  if (currentCount !== 171) {
-    throw new Error("Excelテンプレートのセル書式数が想定と異なります: " + currentCount);
-  }
-  const wrappedBody = '<xf numFmtId="0" fontId="3" fillId="0" borderId="3" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>';
-  const wrappedHeader = '<xf numFmtId="0" fontId="5" fillId="0" borderId="3" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>';
-  const replacement = '<cellXfs count="173">' + cellXfs[2] + wrappedBody + wrappedHeader + "</cellXfs>";
-  return xml.replace(cellXfs[0], replacement);
-}
 function setSheetTabSelected(xml: string, selected: boolean): string {
   const view = xml.match(/<sheetView\b[^>]*>/);
   if (!view) throw new Error("Excelシートの表示設定を読み取れません。");
@@ -469,13 +264,11 @@ async function applyTemplate(
   sheetUpdates: Record<string, Record<string, CellValue>>,
   options?: {
     dailyActivityRanges?: DailyActivityRange[];
-    dailyDetail?: DailyDetailData;
     activeTab?: 0 | 1;
   }
 ): Promise<Buffer> {
   const source = await readFile(TEMPLATE_PATH);
   const updates = new Map<string, (xml: string) => string>();
-  const additions = new Map<string, string>();
 
   for (const [sheetFile, values] of Object.entries(sheetUpdates)) {
     updates.set(sheetFile, (xml) => {
@@ -488,17 +281,6 @@ async function applyTemplate(
       }
       return result;
     });
-  }
-
-  if (options?.dailyDetail) {
-    const detailRowCount = Math.max(1, options.dailyDetail.items.length);
-    const lastRow = 5 + detailRowCount;
-    updates.set("xl/workbook.xml", (xml) => addDetailSheetToWorkbook(xml, lastRow));
-    updates.set("xl/_rels/workbook.xml.rels", addDetailSheetRelationship);
-    updates.set("xl/styles.xml", addDetailSheetStyles);
-    updates.set("[Content_Types].xml", addDetailSheetContentType);
-    updates.set("docProps/app.xml", addDetailSheetAppProperties);
-    additions.set("xl/worksheets/sheet3.xml", buildDailyDetailSheetXml(options.dailyDetail));
   }
 
   if (options?.activeTab !== undefined) {
@@ -519,7 +301,7 @@ async function applyTemplate(
     }
   }
 
-  return updateZipEntries(source, updates, additions);
+  return updateZipEntries(source, updates);
 }
 
 function splitMinutes(value: number): [number, number] {
@@ -535,7 +317,6 @@ function dateParts(date: string) {
 function buildDailyReportCells(input: DailyReportInput, userName: string): {
   cells: Record<string, CellValue>;
   activityRanges: DailyActivityRange[];
-  detail: DailyDetailData;
 } {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
@@ -545,7 +326,7 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   };
 
   // 原紙の日報欄は08:00～18:00が30分ごと、18:00～24:00が1時間ごとの構成です。
-  // この行構成・行高は変更せず、15分単位の全データは「作業明細」シートにも出力します。
+  // この行構成・行高は変更せず、作業データは日報シート内に出力します。
   const reflectionCharacters = Array.from(input.reflection || "");
   const reflectionLines: string[] = [];
   for (let index = 0; index < reflectionCharacters.length; index += 30) {
@@ -561,7 +342,6 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     durationMinutes: number;
   };
   const placements: Placement[] = [];
-  const detailItems: DailyDetailItem[] = [];
 
   const sortedItems = [...input.items].sort((a, b) => a.startTime.localeCompare(b.startTime));
   for (const item of sortedItems) {
@@ -569,67 +349,44 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     const end = timeToMinutes(item.endTime);
     if (start === null || end === null || end <= start) continue;
 
-    detailItems.push({
-      startTime: item.startTime,
-      endTime: item.endTime,
-      category: item.category,
-      content: item.content,
-      deliverable: item.deliverable,
-      issueAndAction: item.issueAndAction,
-      durationMinutes: end - start,
-    });
-
     const startRow = templateRowForMinute(start);
     const endRow = templateRowForMinute(end - 1);
     if (startRow === null || endRow === null || endRow < startRow) continue;
     placements.push({ item, range: { startRow, endRow }, durationMinutes: end - start });
   }
 
-  const rowOccupancy = new Map<number, number[]>();
-  placements.forEach((placement, index) => {
-    for (let row = placement.range.startRow; row <= placement.range.endRow; row += 1) {
-      const occupants = rowOccupancy.get(row) ?? [];
-      occupants.push(index);
-      rowOccupancy.set(row, occupants);
-    }
-  });
+  const placementsByRow = new Map<number, Placement[]>();
+  for (const placement of placements) {
+    const row = placement.range.startRow;
+    const rowItems = placementsByRow.get(row) ?? [];
+    rowItems.push(placement);
+    placementsByRow.set(row, rowItems);
+  }
 
   const activityRanges: DailyActivityRange[] = [];
-  const detailReferenceRows = new Set<number>();
-  placements.forEach((placement) => {
-    let safeToDisplayAsBlock = true;
-    for (let row = placement.range.startRow; row <= placement.range.endRow; row += 1) {
-      if ((rowOccupancy.get(row)?.length ?? 0) !== 1) {
-        safeToDisplayAsBlock = false;
-        break;
-      }
-    }
+  for (const [row, rowItems] of placementsByRow) {
+    const categories = rowItems.map(({ item }) => item.category).filter(Boolean);
+    const contents = rowItems.map(({ item }) => item.content).filter(Boolean);
+    const durations = rowItems.map(({ durationMinutes }) => {
+      const [hours, minutes] = splitMinutes(durationMinutes);
+      return hours
+        ? hours + "時間" + (minutes ? minutes + "分" : "")
+        : minutes + "分";
+    });
+    const deliverables = rowItems.map(({ item }) => item.deliverable).filter(Boolean);
+    const issues = rowItems.map(({ item }) => item.issueAndAction).filter(Boolean);
 
-    if (!safeToDisplayAsBlock) {
-      for (let row = placement.range.startRow; row <= placement.range.endRow; row += 1) {
-        detailReferenceRows.add(row);
-      }
-      return;
-    }
+    cells["C" + row] = categories.join("\n");
+    cells["G" + row] = contents.join("\n");
+    cells["K" + row] = durations.join("\n");
+    cells["N" + row] = deliverables.join("\n");
+    cells["P" + row] = issues.join("\n");
 
-    const row = placement.range.startRow;
-    const [hours, minutes] = splitMinutes(placement.durationMinutes);
-    cells["C" + row] = placement.item.category;
-    cells["G" + row] = placement.item.content;
-    cells["K" + row] = hours
-      ? hours + "時間" + (minutes ? minutes + "分" : "")
-      : minutes + "分";
-    cells["N" + row] = placement.item.deliverable;
-    cells["P" + row] = placement.item.issueAndAction;
-    if (placement.range.endRow > placement.range.startRow) {
-      activityRanges.push(placement.range);
+    // 同じ開始行に複数件ある場合は、同じ原紙セル内で改行してすべて表示します。
+    // 1件だけで複数時間枠にまたがる場合のみ、原紙のセル結合を使います。
+    if (rowItems.length === 1 && rowItems[0].range.endRow > rowItems[0].range.startRow) {
+      activityRanges.push(rowItems[0].range);
     }
-  });
-
-  for (const row of detailReferenceRows) {
-    cells["C" + row] = "複数件";
-    cells["G" + row] = "詳細は「作業明細」シートを参照";
-    cells["K" + row] = "詳細参照";
   }
 
   const summary = calculateSummary(input.items, input.lateEarlyOutMinutes);
@@ -649,19 +406,13 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   return {
     cells,
     activityRanges,
-    detail: {
-      targetDate: input.targetDate,
-      userName,
-      reflection: input.reflection,
-      items: detailItems,
-    },
   };
 }
 export async function createDailyReportExcel(input: DailyReportInput, userName: string): Promise<Buffer> {
   const daily = buildDailyReportCells(input, userName);
   return applyTemplate(
     { "xl/worksheets/sheet1.xml": daily.cells },
-    { dailyActivityRanges: daily.activityRanges, dailyDetail: daily.detail, activeTab: 0 }
+    { dailyActivityRanges: daily.activityRanges, activeTab: 0 }
   );
 }
 
@@ -698,7 +449,7 @@ export async function createBusinessPlanExcel(
     // 計画対象日・同じ社員の日報があるときは、同じブックの日報シートにも反映します。
     const daily = buildDailyReportCells(dailyReport, userName);
     sheetUpdates["xl/worksheets/sheet1.xml"] = daily.cells;
-    return applyTemplate(sheetUpdates, { dailyActivityRanges: daily.activityRanges, dailyDetail: daily.detail, activeTab: 1 });
+    return applyTemplate(sheetUpdates, { dailyActivityRanges: daily.activityRanges, activeTab: 1 });
   }
 
   // 日報が未登録なら、日報シートには触れず業務計画書だけを出力します。
