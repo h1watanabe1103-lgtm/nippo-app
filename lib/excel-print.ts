@@ -189,11 +189,10 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
     }
     if (sourceRow >= 9 && sourceRow <= 34) {
       const copies = sourceRow <= 28 ? 2 : 4;
-      // 15分行の高さを全時間帯で統一します。1時間行は4分割しますが、
-      // 高さは2分割相当にして、18時以降だけ時間軸が細くならないようにします。
-      // 原紙の29〜34行目（18:00〜24:00）は元から前半の半分の行高です。
-      // 4分割時にも高さをさらに半分にしないことで、前半の15分行と同じ高さにします。
-      const heightDivisor = copies === 4 ? 1 : copies;
+      // 原紙では18:00以降の1時間行も、前半の30分行と同じ高さです。
+      // どちらも15分単位へ展開した後の高さを揃えるため、行高は2分割します。
+      // 18:00以降を4行に増やしても、ここを4分割にすると他の時間帯より細くなります。
+      const heightDivisor = 2;
       const firstTarget = sourceRow <= 28
         ? 9 + (sourceRow - 9) * 2
         : 49 + (sourceRow - 29) * 4;
@@ -381,7 +380,8 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     const minuteOfDay = 8 * 60 + index * 15;
     cells["A" + row] = minuteOfDay % 60 === 0 ? minuteOfDay / 1440 : "";
   }
-  cells.A73 = 1;
+  // Excelの時刻シリアル値1は表示形式によって0:00に戻るため、24:00は文字列で出力します。
+  cells.A73 = "24:00";
 
   const activityRanges: DailyActivityRange[] = [];
   const rows = [...input.items].sort((a, b) => a.startTime.localeCompare(b.startTime));
