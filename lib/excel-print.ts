@@ -189,10 +189,9 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
     }
     if (sourceRow >= 9 && sourceRow <= 34) {
       const copies = sourceRow <= 28 ? 2 : 4;
-      // 原紙では18:00以降の1時間行も、前半の30分行と同じ高さです。
-      // どちらも15分単位へ展開した後の高さを揃えるため、行高は2分割します。
-      // 18:00以降を4行に増やしても、ここを4分割にすると他の時間帯より細くなります。
-      const heightDivisor = 2;
+      // 原紙の印刷上の高さを変えないよう、元の行の時間幅に合わせて分割します。
+      // 08:00～18:00は30分行を2分割、18:00～24:00は1時間行を4分割します。
+      const heightDivisor = sourceRow <= 28 ? 2 : 4;
       const firstTarget = sourceRow <= 28
         ? 9 + (sourceRow - 9) * 2
         : 49 + (sourceRow - 29) * 4;
@@ -276,11 +275,7 @@ function adjustDailySheetLayout(xml: string): string {
     /(<sheetView\b[^>]*\bview=")[^"]*"/,
     (_match, prefix: string) => prefix + 'normal"'
   );
-  // 15分行を全時間帯で同じ高さにした分、A4横の1ページに収める倍率に調整します。
-  result = result.replace(
-    /(<pageSetup\b[^>]*\bscale=")\d+(")/,
-    (_match, prefix: string, suffix: string) => prefix + "78" + suffix
-  );
+  // 用紙サイズ・向き・余白・印刷倍率は、原紙の設定をそのまま維持します。
   return result;
 }
 
