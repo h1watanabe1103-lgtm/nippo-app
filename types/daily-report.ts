@@ -9,6 +9,7 @@ export interface WorkRow {
   category: WorkCategory;
   content: string;
   deliverable: string;
+  isCompleted: boolean;
   issueAndAction: string;
 }
 
