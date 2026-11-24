@@ -549,6 +549,11 @@ function splitMinutes(value: number): [number, number] {
   return [Math.floor(value / 60), value % 60];
 }
 
+function formatClockDuration(value: number): string {
+  const [hours, minutes] = splitMinutes(value);
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
 function dateParts(date: string) {
   const [year, month, day] = date.split("-").map(Number);
   if (!year || !month || !day) throw new Error("日付が正しくありません。");
@@ -647,13 +652,21 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
         ? hours + "時間" + (minutes ? minutes + "分" : "")
         : minutes + "分";
     });
-    const deliverables = rowItems.map(({ placement }) => placement.item.deliverable).filter(Boolean);
+    const deliverables = rowItems.map(({ placement }) => {
+      const status = placement.item.isCompleted ? "完了" : "未完了";
+      const description = placement.item.deliverable.trim();
+      return `${formatClockDuration(placement.durationMinutes)} (${status})${description ? ` ${description}` : ""}`;
+    });
+    const completionMarks = rowItems.map(({ placement }) =>
+      placement.item.isCompleted ? "完" : "未"
+    );
     const issues = rowItems.map(({ placement }) => placement.item.issueAndAction).filter(Boolean);
 
     // 同じ原紙時間枠に複数作業が入る場合は、既存セル内で改行して表示します。
     cells["C" + row] = categories.join("\n");
     cells["G" + row] = contents.join("\n");
     cells["K" + row] = durations.join("\n");
+    cells["M" + row] = completionMarks.join("\n");
     cells["N" + row] = deliverables.join("\n");
     cells["P" + row] = issues.join("\n");
 
