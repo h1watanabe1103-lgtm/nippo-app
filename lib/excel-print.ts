@@ -513,10 +513,13 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
 
   const activityRanges: DailyActivityRange[] = [];
   placements.forEach((placement) => {
-    const safeToDisplayAsBlock = Array.from(
-      { length: placement.range.endRow - placement.range.startRow + 1 },
-      (_unused, offset) => placement.range.startRow + offset
-    ).every((row) => (rowOccupancy.get(row)?.length ?? 0) === 1);
+    let safeToDisplayAsBlock = true;
+    for (let row = placement.range.startRow; row <= placement.range.endRow; row += 1) {
+      if ((rowOccupancy.get(row)?.length ?? 0) !== 1) {
+        safeToDisplayAsBlock = false;
+        break;
+      }
+    }
 
     if (!safeToDisplayAsBlock) return;
 
