@@ -71,7 +71,7 @@ export default function DailyReportForm({
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [loadingExisting, setLoadingExisting] = useState(true);
+  const [loadingExisting, setLoadingExisting] = useState(users.length > 0);
   const [hasExistingReport, setHasExistingReport] = useState(false);
 
   // 日付または社員を変更したら、その組み合わせで保存済みの日報を自動読込します。
@@ -116,12 +116,13 @@ export default function DailyReportForm({
       })
       .then((result) => {
         if (!active) return;
-        if (result.report) {
+        const report = result.report;
+        if (report) {
           setForm((current) => ({
             ...current,
-            reflection: result.report?.reflection ?? "",
-            lateEarlyOutMinutes: Number(result.report?.lateEarlyOutMinutes ?? 0),
-            items: result.report?.items?.length ? result.report.items : [newRow()],
+            reflection: report.reflection,
+            lateEarlyOutMinutes: Number(report.lateEarlyOutMinutes),
+            items: report.items.length > 0 ? report.items : [newRow()],
           }));
           setHasExistingReport(true);
         } else {
