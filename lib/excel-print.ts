@@ -235,6 +235,15 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
     .filter((reference) => !remove.has(reference));
   // 一日の反省及び所感は、原紙右側の大きな記入欄を1つの結合セルとして使います。
   if (!existing.includes("U9:AB35")) existing.push("U9:AB35");
+  // 下部の作業内容・時間詳細は、各番号の記入欄を2行分のセルにして長い作業名も読みやすくします。
+  const workDetailMerges = [
+    "G39:I40", "G41:I42",
+    "O39:Q40", "O41:Q42",
+    "W39:Y40", "W41:Y42",
+  ];
+  for (const range of workDetailMerges) {
+    if (!existing.includes(range)) existing.push(range);
+  }
   const merged = [...existing, ...add];
   const replacement = '<mergeCells count="' + merged.length + '">' +
     merged.map((reference) => '<mergeCell ref="' + reference + '"/>').join("") +
@@ -378,6 +387,10 @@ async function applyTemplate(
         result = updateDailyActivityMerges(result, options?.dailyActivityRanges ?? []);
         result = applyTaskDividerStyles(result, options?.dailyTaskEndRows ?? []);
         result = result.replace(/(<c\b[^>]*\br="U9"[^>]*\bs=")\d+(")/, "$1" + "171" + "$2");
+        for (const address of ["G39", "G41", "O39", "O41", "W39", "W41"]) {
+          const cellPattern = new RegExp('(<c\\b[^>]*\\br="' + address + '"[^>]*\\bs=")\\d+(")');
+          result = result.replace(cellPattern, "$1" + "171" + "$2");
+        }
       }
       for (const [address, value] of Object.entries(values)) {
         result = patchCell(result, address, value);
@@ -543,7 +556,7 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     const item = placement.item;
     const description = item.content.trim() || item.category;
     cells[slot.text] =
-      item.startTime + "～" + item.endTime + " " +
+      item.startTime + "～" + item.endTime + "\n" +
       (item.category ? item.category + "：" : "") + description;
 
     const [hours, minutes] = splitMinutes(placement.durationMinutes);
