@@ -186,6 +186,9 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
     }
     if (sourceRow >= 9 && sourceRow <= 34) {
       const copies = sourceRow <= 28 ? 2 : 4;
+      // 15分行の高さを全時間帯で統一します。1時間行は4分割しますが、
+      // 高さは2分割相当にして、18時以降だけ時間軸が細くならないようにします。
+      const heightDivisor = copies === 4 ? 2 : copies;
       const firstTarget = sourceRow <= 28
         ? 9 + (sourceRow - 9) * 2
         : 49 + (sourceRow - 29) * 4;
@@ -193,7 +196,7 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
         const targetRow = firstTarget + index;
         expandedRows.push({
           row: targetRow,
-          xml: rewriteRowXml(source, targetRow, true, copies),
+          xml: rewriteRowXml(source, targetRow, true, heightDivisor),
         });
       }
       continue;
@@ -263,6 +266,20 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
   return result;
 }
 
+function adjustDailySheetLayout(xml: string): string {
+  // ブックを開いたときに「1ページ」の透かしが見える改ページプレビューを避けます。
+  let result = xml.replace(
+    /(<sheetView\\b[^>]*\\bview=")[^"]*"/,
+    '$1normal"'
+  );
+  // 15分行を全時間帯で同じ高さにした分、A4横の1ページに収める倍率に調整します。
+  result = result.replace(
+    /(<pageSetup\\b[^>]*\\bscale=")\\d+(")/,
+    '$178$2'
+  );
+  return result;
+}
+
 function updateDailyPrintArea(xml: string): string {
   const updated = xml.replace(
     /(<definedName\b[^>]*name="_xlnm\.Print_Area"[^>]*>[^<]*\$AB\$)(\d+)(<\/definedName>)/,
@@ -315,6 +332,7 @@ async function applyTemplate(
       let result = xml;
       if (sheetFile.endsWith("sheet1.xml")) {
         result = expandDailyScheduleRows(result, options?.dailyActivityRanges ?? []);
+        result = adjustDailySheetLayout(result);
       }
       if (sheetFile.endsWith("sheet2.xml")) {
         result = adjustBusinessPlanColumnWidths(result);
