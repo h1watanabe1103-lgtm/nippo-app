@@ -234,11 +234,24 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
   const existing = Array.from(mergeBlock[0].matchAll(/<mergeCell ref="([^"]+)"\s*\/>/g))
     .map((match) => match[1] as string)
     .filter((reference) => !remove.has(reference));
+  // 一日の反省及び所感は、原紙右側の大きな記入欄を1つの結合セルとして使います。
+  if (!existing.includes("U9:AB35")) existing.push("U9:AB35");
   const merged = [...existing, ...add];
   const replacement = '<mergeCells count="' + merged.length + '">' +
     merged.map((reference) => '<mergeCell ref="' + reference + '"/>').join("") +
     "</mergeCells>";
   return xml.replace(mergeBlock[0], replacement);
+}
+
+function addReflectionCellStyle(xml: string): string {
+  const cellXfs = xml.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
+  if (!cellXfs) throw new Error("Excelテンプレートのセル書式を読み取れません。");
+  const count = Number(cellXfs[1]);
+  if (count !== 171) {
+    throw new Error("Excelテンプレートのセル書式数が想定と異なります: " + count);
+  }
+  const style = '<xf numFmtId="0" fontId="0" fillId="0" borderId="4" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1" indent="1"/></xf>';
+  return xml.replace(cellXfs[0], '<cellXfs count="172">' + cellXfs[2] + style + '</cellXfs>');
 }
 
 function setSheetTabSelected(xml: string, selected: boolean): string {
@@ -275,12 +288,17 @@ async function applyTemplate(
       let result = xml;
       if (sheetFile === "xl/worksheets/sheet1.xml") {
         result = updateDailyActivityMerges(result, options?.dailyActivityRanges ?? []);
+        result = result.replace(/(<c\b[^>]*\br="U9"[^>]*\bs=")\d+(")/, "$1" + "171" + "$2");
       }
       for (const [address, value] of Object.entries(values)) {
         result = patchCell(result, address, value);
       }
       return result;
     });
+  }
+
+  if (sheetUpdates["xl/worksheets/sheet1.xml"]) {
+    updates.set("xl/styles.xml", addReflectionCellStyle);
   }
 
   if (options?.activeTab !== undefined) {
@@ -326,15 +344,8 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   };
 
   // 原紙の日報欄は08:00～18:00が30分ごと、18:00～24:00が1時間ごとの構成です。
-  // この行構成・行高は変更せず、作業データは日報シート内に出力します。
-  const reflectionCharacters = Array.from(input.reflection || "");
-  const reflectionLines: string[] = [];
-  for (let index = 0; index < reflectionCharacters.length; index += 30) {
-    reflectionLines.push(reflectionCharacters.slice(index, index + 30).join(""));
-  }
-  reflectionLines.slice(0, 26).forEach((line, index) => {
-    if (line) cells["U" + (9 + index)] = line;
-  });
+  // 所感はU9:AB35の結合セル1つに全文を出力し、折り返して左上から表示します。
+  cells.U9 = input.reflection || "";
 
   type Placement = {
     item: DailyReportInput["items"][number];
