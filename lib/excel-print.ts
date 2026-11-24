@@ -428,7 +428,9 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
 } {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
-    X1: year, Z1: month, AB1: day,
+    X1: year, W1: "年",
+    Z1: month, Y1: "月",
+    AB1: day, AA1: "日",
     X2: userName,
     A35: "24:00",
   };
@@ -444,7 +446,19 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   };
   const placements: Placement[] = [];
 
-  const sortedItems = [...input.items].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  // 開始時刻を分単位へ変換して昇順に並べ、同時刻は入力順を維持します。
+  const sortedItems = input.items
+    .map((item, originalIndex) => ({
+      item,
+      originalIndex,
+      startMinutes: timeToMinutes(item.startTime),
+    }))
+    .sort((a, b) =>
+      (a.startMinutes ?? Number.MAX_SAFE_INTEGER) -
+        (b.startMinutes ?? Number.MAX_SAFE_INTEGER) ||
+      a.originalIndex - b.originalIndex
+    )
+    .map(({ item }) => item);
   for (const item of sortedItems) {
     const start = timeToMinutes(item.startTime);
     const end = timeToMinutes(item.endTime);
