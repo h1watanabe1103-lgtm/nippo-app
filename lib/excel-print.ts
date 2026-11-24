@@ -528,6 +528,29 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     });
   }
 
+  // 原紙下部の「作業内容・時間詳細」6枠には、開始時刻の早い順で作業を記載します。
+  const detailSlots = [
+    { text: "G39", hours: "K40", minutes: "L40" },
+    { text: "G41", hours: "K42", minutes: "L42" },
+    { text: "O39", hours: "S40", minutes: "T40" },
+    { text: "O41", hours: "S42", minutes: "T42" },
+    { text: "W39", hours: "AA40", minutes: "AB40" },
+    { text: "W41", hours: "AA42", minutes: "AB42" },
+  ] as const;
+
+  placements.slice(0, detailSlots.length).forEach((placement, index) => {
+    const slot = detailSlots[index];
+    const item = placement.item;
+    const description = item.content.trim() || item.category;
+    cells[slot.text] =
+      item.startTime + "～" + item.endTime + " " +
+      (item.category ? item.category + "：" : "") + description;
+
+    const [hours, minutes] = splitMinutes(placement.durationMinutes);
+    cells[slot.hours] = hours;
+    cells[slot.minutes] = minutes;
+  });
+
   const summary = calculateSummary(input.items, input.lateEarlyOutMinutes);
   const [workHours, workMinutes] = splitMinutes(summary.workMinutes);
   const [earlyHours, earlyMinutes] = splitMinutes(summary.earlyOvertimeMinutes);
