@@ -52,12 +52,17 @@ function patchCell(xml: string, address: string, value: CellValue): string {
   return xml.replace(expression, replacement);
 }
 
-function updateZipEntries(zip: Buffer, updates: Map<string, (xml: string) => string>): Buffer {
+function updateZipEntries(
+  zip: Buffer,
+  updates: Map<string, (xml: string) => string>,
+  additions: Map<string, string> = new Map()
+): Buffer {
   const eocdOffset = findEocd(zip);
   const totalEntries = zip.readUInt16LE(eocdOffset + 10);
   let centralOffset = zip.readUInt32LE(eocdOffset + 16);
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
+  const existingNames = new Set<string>();
   let nextLocalOffset = 0;
 
   for (let index = 0; index < totalEntries; index += 1) {
@@ -70,6 +75,7 @@ function updateZipEntries(zip: Buffer, updates: Map<string, (xml: string) => str
     const centralLength = 46 + nameLength + extraLength + commentLength;
     const centralEntry = Buffer.from(zip.subarray(centralOffset, centralOffset + centralLength));
     const name = centralEntry.subarray(46, 46 + nameLength).toString("utf8");
+    existingNames.add(name);
     const flags = centralEntry.readUInt16LE(8);
     const method = centralEntry.readUInt16LE(10);
     const compressedSize = centralEntry.readUInt32LE(20);
@@ -77,7 +83,7 @@ function updateZipEntries(zip: Buffer, updates: Map<string, (xml: string) => str
     const localOffset = centralEntry.readUInt32LE(42);
 
     if (zip.readUInt32LE(localOffset) !== LOCAL) {
-      throw new Error(`ZIP内の ${name} を読み取れません。`);
+      throw new Error("ZIP内の " + name + " を読み取れません。");
     }
     const localNameLength = zip.readUInt16LE(localOffset + 26);
     const localExtraLength = zip.readUInt16LE(localOffset + 28);
@@ -89,9 +95,9 @@ function updateZipEntries(zip: Buffer, updates: Map<string, (xml: string) => str
     if (update) {
       const raw = method === 8 ? inflateRawSync(compressedData)
         : method === 0 ? Buffer.from(compressedData)
-        : (() => { throw new Error(`未対応の圧縮方式です: ${method}`); })();
+        : (() => { throw new Error("未対応の圧縮方式です: " + method); })();
       if (raw.length !== uncompressedSize) {
-        throw new Error(`Excelテンプレートの ${name} の展開サイズが一致しません。`);
+        throw new Error("Excelテンプレートの " + name + " の展開サイズが一致しません。");
       }
       const changed = Buffer.from(update(raw.toString("utf8")), "utf8");
       const compressed = deflateRawSync(changed, { level: 9 });
@@ -125,13 +131,63 @@ function updateZipEntries(zip: Buffer, updates: Map<string, (xml: string) => str
     centralOffset += centralLength;
   }
 
+  for (const [name, text] of additions) {
+    if (existingNames.has(name)) {
+      throw new Error("Excelテンプレートに追加先 " + name + " が既に存在します。");
+    }
+    const fileName = Buffer.from(name, "utf8");
+    const raw = Buffer.from(text, "utf8");
+    const checksum = crc32(raw);
+
+    const localHeader = Buffer.alloc(30 + fileName.length);
+    localHeader.writeUInt32LE(LOCAL, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0, 6);
+    localHeader.writeUInt16LE(0, 8);
+    localHeader.writeUInt16LE(0, 10);
+    localHeader.writeUInt16LE(0, 12);
+    localHeader.writeUInt32LE(checksum, 14);
+    localHeader.writeUInt32LE(raw.length, 18);
+    localHeader.writeUInt32LE(raw.length, 22);
+    localHeader.writeUInt16LE(fileName.length, 26);
+    localHeader.writeUInt16LE(0, 28);
+    fileName.copy(localHeader, 30);
+
+    const centralHeader = Buffer.alloc(46 + fileName.length);
+    centralHeader.writeUInt32LE(CENTRAL, 0);
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0, 8);
+    centralHeader.writeUInt16LE(0, 10);
+    centralHeader.writeUInt16LE(0, 12);
+    centralHeader.writeUInt16LE(0, 14);
+    centralHeader.writeUInt32LE(checksum, 16);
+    centralHeader.writeUInt32LE(raw.length, 20);
+    centralHeader.writeUInt32LE(raw.length, 24);
+    centralHeader.writeUInt16LE(fileName.length, 28);
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(0, 38);
+    centralHeader.writeUInt32LE(nextLocalOffset, 42);
+    fileName.copy(centralHeader, 46);
+
+    const localRecord = Buffer.concat([localHeader, raw]);
+    localParts.push(localRecord);
+    centralParts.push(centralHeader);
+    nextLocalOffset += localRecord.length;
+  }
+
   const centralDirectory = Buffer.concat(centralParts);
   const endRecord = Buffer.from(zip.subarray(eocdOffset));
+  const updatedEntryCount = totalEntries + additions.size;
+  endRecord.writeUInt16LE(updatedEntryCount, 8);
+  endRecord.writeUInt16LE(updatedEntryCount, 10);
   endRecord.writeUInt32LE(centralDirectory.length, 12);
   endRecord.writeUInt32LE(nextLocalOffset, 16);
   return Buffer.concat([...localParts, centralDirectory, endRecord]);
 }
-
 
 interface DailyActivityRange {
   startRow: number;
