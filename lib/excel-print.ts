@@ -40,7 +40,7 @@ function escapeXml(value: string): string {
 function patchCell(xml: string, address: string, value: CellValue): string {
   // テンプレート内のセル要素を列挙し、r属性が完全一致するセルを取得します。
   // 動的なRegExp文字列を組み立てないことで、\s / \S のエスケープ漏れを防ぎます。
-  const cells = xml.match(/<c\b[^>]*(?:\/>|>[\s\S]*?<\/c>)/g) ?? [];
+  const cells = xml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? [];
   const found = cells.find((cell) => {
     const reference = cell.match(/\br="([^"]+)"/)?.[1];
     return reference === address;
