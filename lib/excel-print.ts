@@ -281,7 +281,7 @@ function addTaskDividerStyles(xml: string): string {
   const updatedBorders = '<borders count="' + (borderCount + dividerBorders.length) + '">' +
     borderBlock[2] + dividerBorders.join("") + "</borders>";
 
-  const styleEntries = Array.from(xfBlock[2].matchAll(/<xf\b[^>]*(?:\/>|>[\s\S]*?<\/xf>)/g))
+  const styleEntries = Array.from(xfBlock[2].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g))
     .map((match) => match[0]);
   if (styleEntries.length !== baseStyleCount) {
     throw new Error("Excelテンプレートのセル書式定義数が一致しません。");
