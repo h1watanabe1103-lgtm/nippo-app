@@ -253,6 +253,82 @@ function addReflectionCellStyle(xml: string): string {
   return xml.replace(cellXfs[0], '<cellXfs count="172">' + cellXfs[2] + style + '</cellXfs>');
 }
 
+function addTaskDividerStyles(xml: string): string {
+  const borderBlock = xml.match(/<borders count="(\d+)">([\s\S]*?)<\/borders>/);
+  const xfBlock = xml.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
+  if (!borderBlock || !xfBlock) throw new Error("Excelテンプレートの罫線設定を読み取れません。");
+
+  const borderCount = Number(borderBlock[1]);
+  const baseStyleCount = Number(xfBlock[1]);
+  if (baseStyleCount !== 172) {
+    throw new Error("Excelテンプレートのセル書式数が想定と異なります: " + baseStyleCount);
+  }
+  const borderEntries = Array.from(borderBlock[2].matchAll(/<border\b[\s\S]*?<\/border>/g))
+    .map((match) => match[0]);
+  if (borderEntries.length !== borderCount) {
+    throw new Error("Excelテンプレートの罫線定義数が一致しません。");
+  }
+
+  const dividerBorders = borderEntries.map((border) => {
+    const bottom = border.match(/<bottom\b[^>]*>[\s\S]*?<\/bottom>|<bottom\b[^>]*\/>/);
+    if (bottom?.[0].includes('style="medium"') || bottom?.[0].includes('style="thin"')) {
+      return border;
+    }
+    const thinBottom = '<bottom style="thin"><color indexed="64"/></bottom>';
+    if (bottom) return border.replace(bottom[0], thinBottom);
+    return border.replace("</border>", thinBottom + "</border>");
+  });
+  const updatedBorders = '<borders count="' + (borderCount + dividerBorders.length) + '">' +
+    borderBlock[2] + dividerBorders.join("") + "</borders>";
+
+  const styleEntries = Array.from(xfBlock[2].matchAll(/<xf\b[^>]*(?:\/>|>[\s\S]*?<\/xf>)/g))
+    .map((match) => match[0]);
+  if (styleEntries.length !== baseStyleCount) {
+    throw new Error("Excelテンプレートのセル書式定義数が一致しません。");
+  }
+  const dividerStyles = styleEntries.map((style) => {
+    const borderId = Number(style.match(/\bborderId="(\d+)"/)?.[1] ?? "0");
+    const dividerBorderId = borderCount + borderId;
+    if (style.endsWith("/>")) {
+      return style.replace(/\s*\/>$/, ' borderId="' + dividerBorderId + '"/>');
+    }
+    if (/\bborderId="\d+"/.test(style)) {
+      return style.replace(/\bborderId="\d+"/, 'borderId="' + dividerBorderId + '"');
+    }
+    return style.replace("<xf", '<xf borderId="' + dividerBorderId + '"');
+  });
+  const updatedXfs = '<cellXfs count="' + (baseStyleCount + dividerStyles.length) + '">' +
+    xfBlock[2] + dividerStyles.join("") + "</cellXfs>";
+
+  return xml.replace(borderBlock[0], updatedBorders).replace(xfBlock[0], updatedXfs);
+}
+
+function applyTaskDividerStyles(xml: string, endRows: number[]): string {
+  if (endRows.length === 0) return xml;
+  const rowSet = new Set(endRows);
+  const baseStyleCount = 172;
+  return xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (cell) => {
+    const reference = cell.match(/\br="([A-Z]+)(\d+)"/);
+    if (!reference) return cell;
+    const columnNumber = reference[1].split("").reduce(
+      (total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0
+    );
+    const rowNumber = Number(reference[2]);
+    if (columnNumber < 3 || columnNumber > 20 || !rowSet.has(rowNumber)) return cell;
+
+    const currentStyle = Number(cell.match(/\bs="(\d+)"/)?.[1] ?? "0");
+    const dividerStyle = baseStyleCount + currentStyle;
+    if (/\bs="\d+"/.test(cell)) {
+      return cell.replace(/\bs="\d+"/, 's="' + dividerStyle + '"');
+    }
+    return cell.replace(/^<c\b/, '<c s="' + dividerStyle + '"');
+  });
+}
+
+function addDailyReportStyles(xml: string): string {
+  return addTaskDividerStyles(addReflectionCellStyle(xml));
+}
+
 function setSheetTabSelected(xml: string, selected: boolean): string {
   const view = xml.match(/<sheetView\b[^>]*>/);
   if (!view) throw new Error("Excelシートの表示設定を読み取れません。");
@@ -276,6 +352,7 @@ async function applyTemplate(
   sheetUpdates: Record<string, Record<string, CellValue>>,
   options?: {
     dailyActivityRanges?: DailyActivityRange[];
+    dailyTaskEndRows?: number[];
     activeTab?: 0 | 1;
   }
 ): Promise<Buffer> {
@@ -287,6 +364,7 @@ async function applyTemplate(
       let result = xml;
       if (sheetFile === "xl/worksheets/sheet1.xml") {
         result = updateDailyActivityMerges(result, options?.dailyActivityRanges ?? []);
+        result = applyTaskDividerStyles(result, options?.dailyTaskEndRows ?? []);
         result = result.replace(/(<c\b[^>]*\br="U9"[^>]*\bs=")\d+(")/, "$1" + "171" + "$2");
       }
       for (const [address, value] of Object.entries(values)) {
@@ -297,7 +375,7 @@ async function applyTemplate(
   }
 
   if (sheetUpdates["xl/worksheets/sheet1.xml"]) {
-    updates.set("xl/styles.xml", addReflectionCellStyle);
+    updates.set("xl/styles.xml", addDailyReportStyles);
   }
 
   if (options?.activeTab !== undefined) {
@@ -334,6 +412,7 @@ function dateParts(date: string) {
 function buildDailyReportCells(input: DailyReportInput, userName: string): {
   cells: Record<string, CellValue>;
   activityRanges: DailyActivityRange[];
+  taskEndRows: number[];
 } {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
@@ -388,6 +467,11 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   });
 
   const activityRanges: DailyActivityRange[] = [];
+  const taskEndRows = new Set<number>();
+  const lastPlacement = [...placements].sort((a, b) =>
+    a.item.startTime.localeCompare(b.item.startTime)
+  ).at(-1);
+
   for (const [row, rowItems] of placementsByRow) {
     const categories = rowItems.map(({ placement }) => placement.item.category).filter(Boolean);
     const contents = rowItems.map(({ placement }) => placement.item.content).filter(Boolean);
@@ -400,16 +484,20 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     const deliverables = rowItems.map(({ placement }) => placement.item.deliverable).filter(Boolean);
     const issues = rowItems.map(({ placement }) => placement.item.issueAndAction).filter(Boolean);
 
-    cells["C" + row] = categories.join("\n");
-    cells["G" + row] = contents.join("\n");
+    // 同じ原紙時間枠に複数作業が入る場合も、内容欄に区切り線を入れます。
+    const joinWithDivider = (values: string[]) => values.join("\n──────────\n");
+    cells["C" + row] = joinWithDivider(categories);
+    cells["G" + row] = joinWithDivider(contents);
     cells["K" + row] = durations.join("\n");
-    cells["N" + row] = deliverables.join("\n");
-    cells["P" + row] = issues.join("\n");
+    cells["N" + row] = joinWithDivider(deliverables);
+    cells["P" + row] = joinWithDivider(issues);
 
-    // 時間帯が重なる作業は結合セルを作らず、各開始行の原紙セルに記録します。
     rowItems.forEach(({ placement, index }) => {
       if (!overlappingItems.has(index) && placement.range.endRow > placement.range.startRow) {
         activityRanges.push(placement.range);
+      }
+      if (lastPlacement && placement !== lastPlacement) {
+        taskEndRows.add(placement.range.endRow);
       }
     });
   }
@@ -431,13 +519,14 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   return {
     cells,
     activityRanges,
+    taskEndRows: [...taskEndRows].sort((a, b) => a - b),
   };
 }
 export async function createDailyReportExcel(input: DailyReportInput, userName: string): Promise<Buffer> {
   const daily = buildDailyReportCells(input, userName);
   return applyTemplate(
     { "xl/worksheets/sheet1.xml": daily.cells },
-    { dailyActivityRanges: daily.activityRanges, activeTab: 0 }
+    { dailyActivityRanges: daily.activityRanges, dailyTaskEndRows: daily.taskEndRows, activeTab: 0 }
   );
 }
 
@@ -474,7 +563,7 @@ export async function createBusinessPlanExcel(
     // 計画対象日・同じ社員の日報があるときは、同じブックの日報シートにも反映します。
     const daily = buildDailyReportCells(dailyReport, userName);
     sheetUpdates["xl/worksheets/sheet1.xml"] = daily.cells;
-    return applyTemplate(sheetUpdates, { dailyActivityRanges: daily.activityRanges, activeTab: 1 });
+    return applyTemplate(sheetUpdates, { dailyActivityRanges: daily.activityRanges, dailyTaskEndRows: daily.taskEndRows, activeTab: 1 });
   }
 
   // 日報が未登録なら、日報シートには触れず業務計画書だけを出力します。
