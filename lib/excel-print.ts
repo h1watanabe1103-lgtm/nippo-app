@@ -39,7 +39,7 @@ function escapeXml(value: string): string {
 
 function patchCell(xml: string, address: string, value: CellValue): string {
   const escapedAddress = address.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const expression = new RegExp(`<c\\b(?=[^>]*\\br="${escapedAddress}"(?:\\s|\\/?>))[^>]*?(?:\\/>|>[\\s\\S]*?<\\/c>)`);
+  const expression = new RegExp(`<c\\b(?=[^>]*\\br="${escapedAddress}"(?:\\s|\\/?>))[^>]*?(?:\\/>|>[\s\S]*?<\\/c>)`);
   const found = xml.match(expression);
   if (!found) throw new Error(`テンプレートにセル ${address} がありません。`);
 
@@ -391,7 +391,7 @@ function addDetailSheetContentType(xml: string): string {
 }
 
 function addDetailSheetStyles(xml: string): string {
-  const cellXfs = xml.match(/<cellXfs count="(\\d+)">([\\s\\S]*?)<\\/cellXfs>/);
+  const cellXfs = xml.match(/<cellXfs count="(\d+)">([\\s\\S]*?)<\/cellXfs>/);
   if (!cellXfs) throw new Error("Excelテンプレートのセル書式を読み取れません。");
   const currentCount = Number(cellXfs[1]);
   if (currentCount !== 171) {
