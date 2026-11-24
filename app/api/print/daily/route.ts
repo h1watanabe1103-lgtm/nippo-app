@@ -23,6 +23,7 @@ function isDailyReportInput(value: unknown): value is DailyReportInput {
         typeof row.category === "string" &&
         typeof row.content === "string" &&
         typeof row.deliverable === "string" &&
+        typeof row.isCompleted === "boolean" &&
         typeof row.issueAndAction === "string";
     });
 }
