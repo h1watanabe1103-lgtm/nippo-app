@@ -408,14 +408,14 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   const [workHours, workMinutes] = splitMinutes(summary.workMinutes);
   const [earlyHours, earlyMinutes] = splitMinutes(summary.earlyOvertimeMinutes);
   const [netHours, netMinutes] = splitMinutes(summary.netWorkMinutes);
-  // 原紙では36行目が数値欄、37行目が「時間」「分」の単位表示です。
-  // 単位ラベルを上書きしないよう、集計値は36行目へ出力します。
+  // 原紙の37行目では、数値欄が単位ラベルの1列左に配置されています。
+  // 数値を単位ラベルと同じ行に置き、原紙の並び「数値・時間／数値・分」を維持します。
   Object.assign(cells, {
-    D36: workHours, F36: workMinutes,
-    J36: earlyHours, L36: earlyMinutes,
-    R36: input.lateEarlyOutMinutes,
-    V36: netHours, X36: netMinutes,
-    AB36: summary.idleMinutes,
+    C37: workHours, E37: workMinutes,
+    I37: earlyHours, K37: earlyMinutes,
+    Q37: input.lateEarlyOutMinutes,
+    U37: netHours, W37: netMinutes,
+    AA37: summary.idleMinutes,
   });
 
   return {
