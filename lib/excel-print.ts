@@ -512,6 +512,7 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   });
 
   const activityRanges: DailyActivityRange[] = [];
+  const detailReferenceRows = new Set<number>();
   placements.forEach((placement) => {
     let safeToDisplayAsBlock = true;
     for (let row = placement.range.startRow; row <= placement.range.endRow; row += 1) {
@@ -521,7 +522,12 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
       }
     }
 
-    if (!safeToDisplayAsBlock) return;
+    if (!safeToDisplayAsBlock) {
+      for (let row = placement.range.startRow; row <= placement.range.endRow; row += 1) {
+        detailReferenceRows.add(row);
+      }
+      return;
+    }
 
     const row = placement.range.startRow;
     const [hours, minutes] = splitMinutes(placement.durationMinutes);
@@ -537,8 +543,7 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     }
   });
 
-  for (const [row, occupants] of rowOccupancy) {
-    if (occupants.length <= 1) continue;
+  for (const row of detailReferenceRows) {
     cells["C" + row] = "複数件";
     cells["G" + row] = "詳細は「作業明細」シートを参照";
     cells["K" + row] = "詳細参照";
