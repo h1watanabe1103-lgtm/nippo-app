@@ -71,7 +71,9 @@ export default function DailyReportForm({
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [loadingExisting, setLoadingExisting] = useState(users.length > 0);
+  const [loadingExisting, setLoadingExisting] = useState(
+    Boolean((initialDate ?? today()) && (initialUserId ?? users[0]?.id ?? 0) > 0)
+  );
   const [hasExistingReport, setHasExistingReport] = useState(false);
 
   // 日付・社員の変更を監視し、保存済みの日報をAPIから読み込みます。
