@@ -438,40 +438,93 @@ function dateParts(date: string) {
 function buildDailyReportCells(input: DailyReportInput, userName: string): {
   cells: Record<string, CellValue>;
   activityRanges: DailyActivityRange[];
+  detail: DailyDetailData;
 } {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
     X1: year, Z1: month, AB1: day,
     X2: userName,
-    U9: input.reflection,
+    A35: "24:00",
   };
 
-  // 8:00～24:00を15分単位の64区間にし、毎時の先頭行に時刻を表示します。
-  for (let index = 0; index < 64; index += 1) {
-    const row = 9 + index;
-    const minuteOfDay = 8 * 60 + index * 15;
-    cells["A" + row] = minuteOfDay % 60 === 0 ? minuteOfDay / 1440 : "";
+  // 原紙の日報欄は08:00～18:00が30分ごと、18:00～24:00が1時間ごとの構成です。
+  // この行構成・行高は変更せず、15分単位の全データは「作業明細」シートにも出力します。
+  const reflectionCharacters = Array.from(input.reflection || "");
+  const reflectionLines: string[] = [];
+  for (let index = 0; index < reflectionCharacters.length; index += 30) {
+    reflectionLines.push(reflectionCharacters.slice(index, index + 30).join(""));
   }
-  // Excelの時刻シリアル値1は表示形式によって0:00に戻るため、24:00は文字列で出力します。
-  cells.A73 = "24:00";
+  reflectionLines.slice(0, 26).forEach((line, index) => {
+    if (line) cells["U" + (9 + index)] = line;
+  });
 
-  const activityRanges: DailyActivityRange[] = [];
-  const rows = [...input.items].sort((a, b) => a.startTime.localeCompare(b.startTime));
-  for (const item of rows) {
+  type Placement = {
+    item: DailyReportInput["items"][number];
+    range: DailyActivityRange;
+    durationMinutes: number;
+  };
+  const placements: Placement[] = [];
+  const detailItems: DailyDetailItem[] = [];
+
+  const sortedItems = [...input.items].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  for (const item of sortedItems) {
     const start = timeToMinutes(item.startTime);
     const end = timeToMinutes(item.endTime);
-    if (start === null || end === null) continue;
-    const startRow = 9 + Math.floor((start - 8 * 60) / 15);
-    const endRow = 9 + Math.ceil((end - 8 * 60) / 15) - 1;
-    if (startRow < 9 || endRow > 72 || endRow < startRow) continue;
+    if (start === null || end === null || end <= start) continue;
 
-    activityRanges.push({ startRow, endRow });
-    const [hours, minutes] = splitMinutes(end - start);
-    cells["C" + startRow] = item.category;
-    cells["G" + startRow] = item.content;
-    cells["K" + startRow] = hours ? hours + "時間" + (minutes ? minutes + "分" : "") : minutes + "分";
-    cells["N" + startRow] = item.deliverable;
-    cells["P" + startRow] = item.issueAndAction;
+    detailItems.push({
+      startTime: item.startTime,
+      endTime: item.endTime,
+      category: item.category,
+      content: item.content,
+      deliverable: item.deliverable,
+      issueAndAction: item.issueAndAction,
+      durationMinutes: end - start,
+    });
+
+    const startRow = templateRowForMinute(start);
+    const endRow = templateRowForMinute(end - 1);
+    if (startRow === null || endRow === null || endRow < startRow) continue;
+    placements.push({ item, range: { startRow, endRow }, durationMinutes: end - start });
+  }
+
+  const rowOccupancy = new Map<number, number[]>();
+  placements.forEach((placement, index) => {
+    for (let row = placement.range.startRow; row <= placement.range.endRow; row += 1) {
+      const occupants = rowOccupancy.get(row) ?? [];
+      occupants.push(index);
+      rowOccupancy.set(row, occupants);
+    }
+  });
+
+  const activityRanges: DailyActivityRange[] = [];
+  placements.forEach((placement, index) => {
+    const safeToDisplayAsBlock = Array.from(
+      { length: placement.range.endRow - placement.range.startRow + 1 },
+      (_unused, offset) => placement.range.startRow + offset
+    ).every((row) => (rowOccupancy.get(row)?.length ?? 0) === 1);
+
+    if (!safeToDisplayAsBlock) return;
+
+    const row = placement.range.startRow;
+    const [hours, minutes] = splitMinutes(placement.durationMinutes);
+    cells["C" + row] = placement.item.category;
+    cells["G" + row] = placement.item.content;
+    cells["K" + row] = hours
+      ? hours + "時間" + (minutes ? minutes + "分" : "")
+      : minutes + "分";
+    cells["N" + row] = placement.item.deliverable;
+    cells["P" + row] = placement.item.issueAndAction;
+    if (placement.range.endRow > placement.range.startRow) {
+      activityRanges.push(placement.range);
+    }
+  });
+
+  for (const [row, occupants] of rowOccupancy) {
+    if (occupants.length <= 1) continue;
+    cells["C" + row] = "複数件";
+    cells["G" + row] = "詳細は「作業明細」シートを参照";
+    cells["K" + row] = "詳細参照";
   }
 
   const summary = calculateSummary(input.items, input.lateEarlyOutMinutes);
@@ -479,16 +532,24 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   const [earlyHours, earlyMinutes] = splitMinutes(summary.earlyOvertimeMinutes);
   const [netHours, netMinutes] = splitMinutes(summary.netWorkMinutes);
   Object.assign(cells, {
-    D74: workHours, F74: workMinutes,
-    J74: earlyHours, L74: earlyMinutes,
-    R74: input.lateEarlyOutMinutes,
-    V74: netHours, X74: netMinutes,
-    AB74: summary.idleMinutes,
+    D37: workHours, F37: workMinutes,
+    J37: earlyHours, L37: earlyMinutes,
+    R37: input.lateEarlyOutMinutes,
+    V37: netHours, X37: netMinutes,
+    AB37: summary.idleMinutes,
   });
 
-  return { cells, activityRanges };
+  return {
+    cells,
+    activityRanges,
+    detail: {
+      targetDate: input.targetDate,
+      userName,
+      reflection: input.reflection,
+      items: detailItems,
+    },
+  };
 }
-
 export async function createDailyReportExcel(input: DailyReportInput, userName: string): Promise<Buffer> {
   const daily = buildDailyReportCells(input, userName);
   return applyTemplate(
