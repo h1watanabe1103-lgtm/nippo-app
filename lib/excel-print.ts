@@ -390,6 +390,35 @@ function addDetailSheetContentType(xml: string): string {
   return updated;
 }
 
+function addDetailSheetAppProperties(xml: string): string {
+  const headingPairs = xml.match(/<HeadingPairs>\\s*<vt:vector size="4" baseType="variant">([\\s\\S]*?)<\\/vt:vector><\\/HeadingPairs>/);
+  if (!headingPairs) throw new Error("Excelブックのシート数メタデータを読み取れません。");
+
+  let pairs = headingPairs[1];
+  const firstCount = pairs.indexOf("<vt:i4>2</vt:i4>");
+  const secondCount = pairs.indexOf("<vt:i4>1</vt:i4>", firstCount + 1);
+  if (firstCount < 0 || secondCount < 0) {
+    throw new Error("Excelブックのシート数メタデータが想定と異なります。");
+  }
+  pairs = pairs.slice(0, firstCount) + "<vt:i4>3</vt:i4>" +
+    pairs.slice(firstCount + "<vt:i4>2</vt:i4>".length);
+  const nextSecond = pairs.indexOf("<vt:i4>1</vt:i4>", firstCount + 1);
+  pairs = pairs.slice(0, nextSecond) + "<vt:i4>2</vt:i4>" +
+    pairs.slice(nextSecond + "<vt:i4>1</vt:i4>".length);
+  let updated = xml.replace(headingPairs[0],
+    "<HeadingPairs><vt:vector size=\\"4\\" baseType=\\"variant\\">" + pairs +
+    "</vt:vector></HeadingPairs>");
+
+  const titles = updated.match(/<TitlesOfParts>\\s*<vt:vector size="3" baseType="lpstr">([\\s\\S]*?)<\\/vt:vector><\\/TitlesOfParts>/);
+  if (!titles) throw new Error("Excelブックのシート名メタデータを読み取れません。");
+  const titleParts = titles[1] +
+    "<vt:lpstr>作業明細</vt:lpstr><vt:lpstr>作業明細!Print_Area</vt:lpstr>";
+  updated = updated.replace(titles[0],
+    "<TitlesOfParts><vt:vector size=\\"5\\" baseType=\\"lpstr\\">" + titleParts +
+    "</vt:vector></TitlesOfParts>");
+  return updated;
+}
+
 function addDetailSheetStyles(xml: string): string {
   const cellXfs = xml.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
   if (!cellXfs) throw new Error("Excelテンプレートのセル書式を読み取れません。");
@@ -433,6 +462,7 @@ async function applyTemplate(
     updates.set("xl/_rels/workbook.xml.rels", addDetailSheetRelationship);
     updates.set("xl/styles.xml", addDetailSheetStyles);
     updates.set("[Content_Types].xml", addDetailSheetContentType);
+    updates.set("docProps/app.xml", addDetailSheetAppProperties);
     additions.set("xl/worksheets/sheet3.xml", buildDailyDetailSheetXml(options.dailyDetail));
   }
 
