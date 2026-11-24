@@ -74,26 +74,12 @@ export default function DailyReportForm({
   const [loadingExisting, setLoadingExisting] = useState(users.length > 0);
   const [hasExistingReport, setHasExistingReport] = useState(false);
 
-  // 日付または社員を変更したら、その組み合わせで保存済みの日報を自動読込します。
+  // 日付・社員の変更を監視し、保存済みの日報をAPIから読み込みます。
   useEffect(() => {
-    if (!form.targetDate || form.userId <= 0) {
-      setLoadingExisting(false);
-      setHasExistingReport(false);
-      return;
-    }
+    if (!form.targetDate || form.userId <= 0) return;
 
     const controller = new AbortController();
     let active = true;
-    setLoadingExisting(true);
-    setHasExistingReport(false);
-    setErrors([]);
-    setForm((current) => ({
-      ...current,
-      reflection: "",
-      lateEarlyOutMinutes: 0,
-      items: [newRow()],
-    }));
-
     const params = new URLSearchParams({
       targetDate: form.targetDate,
       userId: String(form.userId),
@@ -118,12 +104,17 @@ export default function DailyReportForm({
         if (!active) return;
         const report = result.report;
         if (report) {
-          setForm((current) => ({
-            ...current,
-            reflection: report.reflection,
-            lateEarlyOutMinutes: Number(report.lateEarlyOutMinutes),
-            items: report.items.length > 0 ? report.items : [newRow()],
-          }));
+          setForm((current) => {
+            if (current.targetDate !== form.targetDate || current.userId !== form.userId) {
+              return current;
+            }
+            return {
+              ...current,
+              reflection: report.reflection,
+              lateEarlyOutMinutes: Number(report.lateEarlyOutMinutes),
+              items: report.items.length > 0 ? report.items : [newRow()],
+            };
+          });
           setHasExistingReport(true);
         } else {
           setHasExistingReport(false);
@@ -163,6 +154,32 @@ export default function DailyReportForm({
 
   function updateField<K extends keyof DailyReportInput>(key: K, value: DailyReportInput[K]) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function changeTargetDate(targetDate: string) {
+    setLoadingExisting(Boolean(targetDate && form.userId > 0));
+    setHasExistingReport(false);
+    setErrors([]);
+    setForm((current) => ({
+      ...current,
+      targetDate,
+      reflection: "",
+      lateEarlyOutMinutes: 0,
+      items: [newRow()],
+    }));
+  }
+
+  function changeUserId(userId: number) {
+    setLoadingExisting(Boolean(form.targetDate && userId > 0));
+    setHasExistingReport(false);
+    setErrors([]);
+    setForm((current) => ({
+      ...current,
+      userId,
+      reflection: "",
+      lateEarlyOutMinutes: 0,
+      items: [newRow()],
+    }));
   }
 
   async function exportExcel() {
@@ -260,13 +277,13 @@ export default function DailyReportForm({
               <label className="text-sm font-medium">
                 作成日 *
                 <input type="date" required value={form.targetDate}
-                  onChange={(e) => updateField("targetDate", e.target.value)}
+                  onChange={(e) => changeTargetDate(e.target.value)}
                   className="mt-1 block w-full rounded border p-2" />
               </label>
               <label className="text-sm font-medium">
                 氏名 *
                 <select required value={form.userId}
-                  onChange={(e) => updateField("userId", Number(e.target.value))}
+                  onChange={(e) => changeUserId(Number(e.target.value))}
                   className="mt-1 block w-full rounded border p-2">
                   {users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
                 </select>
