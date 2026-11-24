@@ -299,7 +299,8 @@ function addTaskUnderlineStyles(xml: string): string {
     const base = originalFonts[fontId];
     if (!base) throw new Error("下線用フォントの元定義がありません。");
     if (/<u(?:\s|\/|>)/.test(base)) return base;
-    return base.replace("</font>", "<u/></font>");
+    // SpreadsheetMLの要素順に合わせ、下線をサイズ要素の直後へ挿入します。
+    return base.replace("</sz>", "</sz><u/>");
   };
 
   // 作業名セルの元の文字サイズ・書体を維持し、下線だけを追加します。
@@ -499,9 +500,6 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   });
 
   const activityRanges: DailyActivityRange[] = [];
-  const lastPlacement = [...placements].sort((a, b) =>
-    a.item.startTime.localeCompare(b.item.startTime)
-  ).at(-1);
 
   for (const [row, rowItems] of placementsByRow) {
     const categories = rowItems.map(({ placement }) => placement.item.category).filter(Boolean);
@@ -515,7 +513,7 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     const deliverables = rowItems.map(({ placement }) => placement.item.deliverable).filter(Boolean);
     const issues = rowItems.map(({ placement }) => placement.item.issueAndAction).filter(Boolean);
 
-    // 同じ原紙時間枠に複数作業が入る場合も、内容欄に区切り線を入れます。
+    // 同じ原紙時間枠に複数作業が入る場合は、既存セル内で改行して表示します。
     cells["C" + row] = categories.join("\n");
     cells["G" + row] = contents.join("\n");
     cells["K" + row] = durations.join("\n");
