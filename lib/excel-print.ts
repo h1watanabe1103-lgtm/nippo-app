@@ -230,7 +230,6 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
     }
   }
 
-  if (add.length === 0) return xml;
   const existing = Array.from(mergeBlock[0].matchAll(/<mergeCell ref="([^"]+)"\s*\/>/g))
     .map((match) => match[1] as string)
     .filter((reference) => !remove.has(reference));
@@ -250,7 +249,7 @@ function addReflectionCellStyle(xml: string): string {
   if (count !== 171) {
     throw new Error("Excelテンプレートのセル書式数が想定と異なります: " + count);
   }
-  const style = '<xf numFmtId="0" fontId="0" fillId="0" borderId="4" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1" indent="1"/></xf>';
+  const style = '<xf numFmtId="0" fontId="0" fillId="0" borderId="3" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1" indent="1"/></xf>';
   return xml.replace(cellXfs[0], '<cellXfs count="172">' + cellXfs[2] + style + '</cellXfs>');
 }
 
