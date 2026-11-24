@@ -20,6 +20,7 @@ function newRow(): WorkRow {
     category: "設計",
     content: "",
     deliverable: "",
+    isCompleted: false,
     issueAndAction: "",
   };
 }
@@ -49,6 +50,16 @@ function getWorkDuration(startTime: string, endTime: string): string {
   const end = timeToMinutes(endTime);
   if (start === null || end === null || end <= start) return "";
   return formatMinutes(end - start);
+}
+
+function getClockDuration(startTime: string, endTime: string): string {
+  const start = timeToMinutes(startTime);
+  const end = timeToMinutes(endTime);
+  if (start === null || end === null || end <= start) return "";
+  const duration = end - start;
+  const hours = Math.floor(duration / 60);
+  const minutes = duration % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
 export default function DailyReportForm({
@@ -348,6 +359,14 @@ export default function DailyReportForm({
                           onChange={(e) => updateRow(row.id, { deliverable: e.target.value })}
                           className="mt-1 block w-full rounded border bg-white p-2" />
                       </label>
+                      <label className="text-sm">完了状況
+                        <select value={row.isCompleted ? "completed" : "incomplete"}
+                          onChange={(e) => updateRow(row.id, { isCompleted: e.target.value === "completed" })}
+                          className="mt-1 block w-full rounded border bg-white p-2">
+                          <option value="incomplete">未完了</option>
+                          <option value="completed">完了</option>
+                        </select>
+                      </label>
                       <label className="text-sm sm:col-span-2">問題点と対策
                         <textarea rows={2} value={row.issueAndAction}
                           onChange={(e) => updateRow(row.id, { issueAndAction: e.target.value })}
@@ -434,8 +453,12 @@ export default function DailyReportForm({
                     <td colSpan={4}>{row?.category ?? ""}</td>
                     <td colSpan={4}>{row?.content ?? ""}</td>
                     <td colSpan={2}>{row ? getWorkDuration(row.startTime, row.endTime) : ""}</td>
-                    <td></td>
-                    <td colSpan={2}>{row?.deliverable ?? ""}</td>
+                    <td>{row ? (row.isCompleted ? "完" : "未") : ""}</td>
+                    <td colSpan={2}>
+                      {row
+                        ? `${getClockDuration(row.startTime, row.endTime)} (${row.isCompleted ? "完了" : "未完了"})${row.deliverable.trim() ? ` ${row.deliverable.trim()}` : ""}`
+                        : ""}
+                    </td>
                     <td colSpan={5}>{row?.issueAndAction ?? ""}</td>
                     {index === 0 && (
                       <td colSpan={8} rowSpan={printRows.length} className="daily-paper-reflection">
