@@ -235,12 +235,24 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
     .filter((reference) => !remove.has(reference));
   // 一日の反省及び所感は、原紙右側の大きな記入欄を1つの結合セルとして使います。
   if (!existing.includes("U9:AB35")) existing.push("U9:AB35");
-  // 下部の作業内容・時間詳細は、各番号の記入欄を2行分のセルにして長い作業名も読みやすくします。
+  // 原紙の作業内容・時間詳細は、39行目と41行目の1行ずつに6枠を配置します。
+  // 各枠は「番号」「作業名」「計 ○時間○分」を同じ行に収めます。
   const workDetailMerges = [
+    "G39:I39", "J39:L39",
+    "G41:I41", "J41:L41",
+    "O39:Q39", "R39:T39",
+    "O41:Q41", "R41:T41",
+    "W39:Y39", "Z39:AB39",
+    "W41:Y41", "Z41:AB41",
+  ];
+  const oldVerticalDetailMerges = new Set([
     "G39:I40", "G41:I42",
     "O39:Q40", "O41:Q42",
     "W39:Y40", "W41:Y42",
-  ];
+  ]);
+  for (let index = existing.length - 1; index >= 0; index -= 1) {
+    if (oldVerticalDetailMerges.has(existing[index])) existing.splice(index, 1);
+  }
   for (const range of workDetailMerges) {
     if (!existing.includes(range)) existing.push(range);
   }
@@ -543,24 +555,25 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
 
   // 原紙下部の「作業内容・時間詳細」6枠には、開始時刻の早い順で作業を記載します。
   const detailSlots = [
-    { text: "G39", hours: "K40", minutes: "L40" },
-    { text: "G41", hours: "K42", minutes: "L42" },
-    { text: "O39", hours: "S40", minutes: "T40" },
-    { text: "O41", hours: "S42", minutes: "T42" },
-    { text: "W39", hours: "AA40", minutes: "AB40" },
-    { text: "W41", hours: "AA42", minutes: "AB42" },
+    { text: "G39", total: "J39", clear: ["K39", "L39"] },
+    { text: "G41", total: "J41", clear: ["K41", "L41"] },
+    { text: "O39", total: "R39", clear: ["S39", "T39"] },
+    { text: "O41", total: "R41", clear: ["S41", "T41"] },
+    { text: "W39", total: "Z39", clear: ["AA39", "AB39"] },
+    { text: "W41", total: "Z41", clear: ["AA41", "AB41"] },
   ] as const;
 
   placements.slice(0, detailSlots.length).forEach((placement, index) => {
     const slot = detailSlots[index];
     const item = placement.item;
-    // 原紙の見本に合わせ、番号の横には作業内容だけを1行で表示します。
-    // 開始時刻・終了時刻は表示文には加えず、所要時間は右側の「計」欄へ出します。
+    // 番号・作業名・合計時間を同じ行に横並びで表示します。
     cells[slot.text] = item.content.trim() || item.category;
 
     const [hours, minutes] = splitMinutes(placement.durationMinutes);
-    cells[slot.hours] = hours;
-    cells[slot.minutes] = minutes;
+    cells[slot.total] = "計 " + hours + "時間 " + minutes + "分";
+    slot.clear.forEach((address) => {
+      cells[address] = "";
+    });
   });
 
   const summary = calculateSummary(input.items, input.lateEarlyOutMinutes);
