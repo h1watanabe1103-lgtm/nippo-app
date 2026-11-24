@@ -12,6 +12,5 @@ export default async function BusinessPlanPage() {
     name: String(row[1]),
   }));
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
-
   return <BusinessPlanForm users={users} initialDate={today} />;
 }

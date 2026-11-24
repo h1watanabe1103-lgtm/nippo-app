@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { calculateSummary, formatMinutes, timeToMinutes, validateDailyReport } from "@/lib/report-calculations";
 import {
@@ -20,6 +20,7 @@ function newRow(): WorkRow {
     category: "設計",
     content: "",
     deliverable: "",
+    isCompleted: false,
     issueAndAction: "",
   };
 }
@@ -29,6 +30,21 @@ function today(): string {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
+function formatTimeOption(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+// 日報の時間帯は08:00〜24:00を15分単位で選択します。
+// 開始時刻は23:45まで、終了時刻は24:00まで選択できます。
+const START_TIME_OPTIONS = Array.from({ length: 64 }, (_, index) =>
+  formatTimeOption(8 * 60 + index * 15)
+);
+const END_TIME_OPTIONS = Array.from({ length: 64 }, (_, index) =>
+  formatTimeOption(8 * 60 + (index + 1) * 15)
+);
+
 function getWorkDuration(startTime: string, endTime: string): string {
   const start = timeToMinutes(startTime);
   const end = timeToMinutes(endTime);
@@ -36,17 +52,101 @@ function getWorkDuration(startTime: string, endTime: string): string {
   return formatMinutes(end - start);
 }
 
-export default function DailyReportForm({ users }: { users: UserOption[] }) {
+function getClockDuration(startTime: string, endTime: string): string {
+  const start = timeToMinutes(startTime);
+  const end = timeToMinutes(endTime);
+  if (start === null || end === null || end <= start) return "";
+  const duration = end - start;
+  const hours = Math.floor(duration / 60);
+  const minutes = duration % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+export default function DailyReportForm({
+  users,
+  initialDate,
+  initialUserId,
+}: {
+  users: UserOption[];
+  initialDate?: string;
+  initialUserId?: number;
+}) {
   const router = useRouter();
   const [form, setForm] = useState<DailyReportInput>(() => ({
-    targetDate: today(),
-    userId: users[0]?.id ?? 0,
+    targetDate: initialDate ?? today(),
+    userId: initialUserId ?? users[0]?.id ?? 0,
     reflection: "",
     lateEarlyOutMinutes: 0,
     items: [newRow()],
   }));
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [loadingExisting, setLoadingExisting] = useState(
+    Boolean((initialDate ?? today()) && (initialUserId ?? users[0]?.id ?? 0) > 0)
+  );
+  const [hasExistingReport, setHasExistingReport] = useState(false);
+
+  // 日付・社員の変更を監視し、保存済みの日報をAPIから読み込みます。
+  useEffect(() => {
+    if (!form.targetDate || form.userId <= 0) return;
+
+    const controller = new AbortController();
+    let active = true;
+    const params = new URLSearchParams({
+      targetDate: form.targetDate,
+      userId: String(form.userId),
+    });
+
+    fetch(`/api/reports?${params.toString()}`, { signal: controller.signal })
+      .then(async (response) => {
+        const result = await response.json() as {
+          error?: string;
+          report?: {
+            reflection: string;
+            lateEarlyOutMinutes: number;
+            items: WorkRow[];
+          } | null;
+        };
+        if (!response.ok) {
+          throw new Error(result.error ?? "既存の日報を読み込めませんでした。");
+        }
+        return result;
+      })
+      .then((result) => {
+        if (!active) return;
+        const report = result.report;
+        if (report) {
+          setForm((current) => {
+            if (current.targetDate !== form.targetDate || current.userId !== form.userId) {
+              return current;
+            }
+            return {
+              ...current,
+              reflection: report.reflection,
+              lateEarlyOutMinutes: Number(report.lateEarlyOutMinutes),
+              items: report.items.length > 0 ? report.items : [newRow()],
+            };
+          });
+          setHasExistingReport(true);
+        } else {
+          setHasExistingReport(false);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setErrors([error instanceof Error ? error.message : "既存の日報を読み込めませんでした。"]);
+      })
+      .finally(() => {
+        if (active) setLoadingExisting(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [form.targetDate, form.userId]);
+
   const summary = useMemo(
     () => calculateSummary(form.items, form.lateEarlyOutMinutes),
     [form.items, form.lateEarlyOutMinutes]
@@ -67,6 +167,62 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
 
   function updateField<K extends keyof DailyReportInput>(key: K, value: DailyReportInput[K]) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function changeTargetDate(targetDate: string) {
+    setLoadingExisting(Boolean(targetDate && form.userId > 0));
+    setHasExistingReport(false);
+    setErrors([]);
+    setForm((current) => ({
+      ...current,
+      targetDate,
+      reflection: "",
+      lateEarlyOutMinutes: 0,
+      items: [newRow()],
+    }));
+  }
+
+  function changeUserId(userId: number) {
+    setLoadingExisting(Boolean(form.targetDate && userId > 0));
+    setHasExistingReport(false);
+    setErrors([]);
+    setForm((current) => ({
+      ...current,
+      userId,
+      reflection: "",
+      lateEarlyOutMinutes: 0,
+      items: [newRow()],
+    }));
+  }
+
+  async function exportExcel() {
+    setExporting(true);
+    setErrors([]);
+    try {
+      const response = await fetch("/api/print/daily", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!response.ok) {
+        const result = await response.json() as { error?: string; errors?: string[] };
+        setErrors(result.errors ?? [result.error ?? "原紙Excelを作成できませんでした。"]);
+        return;
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      const dateCode = form.targetDate.slice(5).replace("-", "");
+      const safeUserName = userName.replace(/[<>:"|?*\/\\]/g, "").replace(/\s+/g, "");
+      anchor.download = `${dateCode}日報${safeUserName}.xlsx`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setErrors(["原紙Excelのダウンロードに失敗しました。"]);
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -103,11 +259,20 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
       <div className="mx-auto max-w-5xl">
         <div className="no-print mb-4 flex items-center justify-between gap-4">
           <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
-          <button type="button" onClick={() => window.print()}
-            className="rounded-lg border bg-white px-4 py-2 text-sm">印刷する</button>
+          <button type="button" onClick={exportExcel} disabled={exporting || loadingExisting}
+            className="rounded-lg border bg-white px-4 py-2 text-sm disabled:opacity-50">
+            {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
+          </button>
         </div>
         <h1 className="no-print mb-2 mt-3 text-2xl font-bold">作業日報入力</h1>
-        <p className="no-print mb-6 text-sm text-slate-500">入力内容は保存前とAPI側の両方で確認します。</p>
+        <p className="no-print mb-4 text-sm text-slate-500">入力内容は保存前とAPI側の両方で確認します。</p>
+        <div className="no-print mb-6 rounded-lg border bg-white px-4 py-3 text-sm" aria-live="polite">
+          {loadingExisting
+            ? "指定した日付・社員の日報を確認しています..."
+            : hasExistingReport
+              ? "登録済みの日報を読み込みました。内容を編集して保存すると、既存の日報が更新されます。"
+              : "この日付・社員の日報は未登録です。新しい日報として保存できます。"}
+        </div>
 
         {errors.length > 0 && (
           <div role="alert" className="no-print mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
@@ -125,13 +290,13 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
               <label className="text-sm font-medium">
                 作成日 *
                 <input type="date" required value={form.targetDate}
-                  onChange={(e) => updateField("targetDate", e.target.value)}
+                  onChange={(e) => changeTargetDate(e.target.value)}
                   className="mt-1 block w-full rounded border p-2" />
               </label>
               <label className="text-sm font-medium">
                 氏名 *
                 <select required value={form.userId}
-                  onChange={(e) => updateField("userId", Number(e.target.value))}
+                  onChange={(e) => changeUserId(Number(e.target.value))}
                   className="mt-1 block w-full rounded border p-2">
                   {users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
                 </select>
@@ -140,9 +305,15 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
 
             <section className="rounded-xl border bg-white p-5">
               <div className="mb-4 flex items-center justify-between gap-3">
-                <h2 className="font-semibold">作業行</h2>
+                <div>
+                  <h2 className="font-semibold">作業行</h2>
+                  <p className="mt-1 text-xs text-slate-500">08:00〜24:00を15分単位で入力できます。作業内容は任意です。</p>
+                </div>
                 <button type="button" onClick={() => setForm((v) => ({ ...v, items: [...v.items, newRow()] }))}
-                  className="rounded bg-blue-50 px-3 py-2 text-sm text-blue-700">＋ 作業行を追加</button>
+                  disabled={form.items.length >= 64}
+                  className="rounded bg-blue-50 px-3 py-2 text-sm text-blue-700 disabled:cursor-not-allowed disabled:opacity-40">
+                  {form.items.length >= 64 ? "最大64行です" : "＋ 作業行を追加"}
+                </button>
               </div>
               <div className="space-y-4">
                 {form.items.map((row, index) => (
@@ -155,14 +326,20 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
                     </div>
                     <div className="grid gap-3 sm:grid-cols-3">
                       <label className="text-sm">開始 *
-                        <input type="time" min="08:00" max="20:00" step={900} required value={row.startTime}
+                        <select required value={row.startTime}
                           onChange={(e) => updateRow(row.id, { startTime: e.target.value })}
-                          className="mt-1 block w-full rounded border bg-white p-2" />
+                          className="mt-1 block w-full rounded border bg-white p-2">
+                          <option value="">選択してください</option>
+                          {START_TIME_OPTIONS.map((time) => <option key={time} value={time}>{time}</option>)}
+                        </select>
                       </label>
                       <label className="text-sm">終了 *
-                        <input type="time" min="08:00" max="20:00" step={900} required value={row.endTime}
+                        <select required value={row.endTime}
                           onChange={(e) => updateRow(row.id, { endTime: e.target.value })}
-                          className="mt-1 block w-full rounded border bg-white p-2" />
+                          className="mt-1 block w-full rounded border bg-white p-2">
+                          <option value="">選択してください</option>
+                          {END_TIME_OPTIONS.map((time) => <option key={time} value={time}>{time}</option>)}
+                        </select>
                       </label>
                       <label className="text-sm">作業分類 *
                         <select value={row.category} onChange={(e) => updateRow(row.id, { category: e.target.value as WorkCategory })}
@@ -172,8 +349,8 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
                       </label>
                     </div>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      <label className="text-sm">作業内容 *
-                        <textarea required rows={2} value={row.content}
+                      <label className="text-sm">作業内容
+                        <textarea rows={2} value={row.content}
                           onChange={(e) => updateRow(row.id, { content: e.target.value })}
                           className="mt-1 block w-full rounded border bg-white p-2" />
                       </label>
@@ -181,6 +358,14 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
                         <textarea rows={2} value={row.deliverable}
                           onChange={(e) => updateRow(row.id, { deliverable: e.target.value })}
                           className="mt-1 block w-full rounded border bg-white p-2" />
+                      </label>
+                      <label className="text-sm">完了状況
+                        <select value={row.isCompleted ? "completed" : "incomplete"}
+                          onChange={(e) => updateRow(row.id, { isCompleted: e.target.value === "completed" })}
+                          className="mt-1 block w-full rounded border bg-white p-2">
+                          <option value="incomplete">未完了</option>
+                          <option value="completed">完了</option>
+                        </select>
                       </label>
                       <label className="text-sm sm:col-span-2">問題点と対策
                         <textarea rows={2} value={row.issueAndAction}
@@ -221,9 +406,9 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
 
             <div className="flex justify-end gap-3">
               <Link href="/" className="rounded border bg-white px-4 py-2">キャンセル</Link>
-              <button type="submit" disabled={saving}
+              <button type="submit" disabled={saving || loadingExisting}
                 className="rounded bg-slate-900 px-5 py-2 text-white disabled:opacity-50">
-                {saving ? "保存中..." : "日報を保存する"}
+                {saving ? "保存中..." : hasExistingReport ? "日報を更新する" : "日報を保存する"}
               </button>
             </div>
           </form>
@@ -268,8 +453,12 @@ export default function DailyReportForm({ users }: { users: UserOption[] }) {
                     <td colSpan={4}>{row?.category ?? ""}</td>
                     <td colSpan={4}>{row?.content ?? ""}</td>
                     <td colSpan={2}>{row ? getWorkDuration(row.startTime, row.endTime) : ""}</td>
-                    <td></td>
-                    <td colSpan={2}>{row?.deliverable ?? ""}</td>
+                    <td>{row ? (row.isCompleted ? "完" : "未") : ""}</td>
+                    <td colSpan={2}>
+                      {row
+                        ? `${getClockDuration(row.startTime, row.endTime)} (${row.isCompleted ? "完了" : "未完了"})${row.deliverable.trim() ? ` ${row.deliverable.trim()}` : ""}`
+                        : ""}
+                    </td>
                     <td colSpan={5}>{row?.issueAndAction ?? ""}</td>
                     {index === 0 && (
                       <td colSpan={8} rowSpan={printRows.length} className="daily-paper-reflection">

@@ -349,3 +349,18 @@ body {
     border: 0;
   }
 }
+
+/* 印刷は原紙Excelから行う。旧HTML印刷レイアウトは誤印刷防止のため使用しない。 */
+@media print {
+  .print-only {
+    display: none !important;
+  }
+
+  body::after {
+    content: "印刷するには、画面の「原紙Excelをダウンロード」からExcelファイルを保存し、Excelで印刷してください。";
+    display: block;
+    margin: 20mm;
+    color: #000;
+    font-size: 12pt;
+  }
+}

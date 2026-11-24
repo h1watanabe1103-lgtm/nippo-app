@@ -1,5 +1,6 @@
 import { getDb, saveDb } from "@/lib/db";
 import { validateBusinessPlan } from "@/lib/business-plan";
+import { getPreviousCalendarDay } from "@/lib/japanese-business-day";
 import { PLAN_TIME_BANDS, type BusinessPlanInput, type PlanTimeBandId } from "@/types/business-plan";
 
 export const runtime = "nodejs";
@@ -17,8 +18,9 @@ function isBusinessPlanInput(value: unknown): value is BusinessPlanInput {
       typeof value.priorityResponse !== "string" ||
       !isRecord(value.slots)) return false;
 
+  const slots = value.slots;
   return PLAN_TIME_BANDS.every((band) => {
-    const rows = value.slots[band.id];
+    const rows = slots[band.id];
     return Array.isArray(rows) && rows.every((row) =>
       isRecord(row) &&
       typeof row.id === "string" &&
@@ -29,12 +31,6 @@ function isBusinessPlanInput(value: unknown): value is BusinessPlanInput {
       typeof row.remarks === "string"
     );
   });
-}
-
-function addDays(dateText: string, days: number): string {
-  const date = new Date(`${dateText}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
 }
 
 function loadPlan(userId: number, targetDate: string) {
@@ -112,7 +108,7 @@ export async function GET(request: Request) {
     return Response.json({ error: "提出日と氏名を指定してください。" }, { status: 400 });
   }
 
-  const lookupDate = source === "previous" ? addDays(date, -1) : date;
+  const lookupDate = source === "previous" ? getPreviousCalendarDay(date) : date;
   try {
     const plan = await loadPlan(userId, lookupDate);
     return Response.json({

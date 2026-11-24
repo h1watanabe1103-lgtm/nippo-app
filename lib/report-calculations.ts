@@ -6,7 +6,7 @@ import {
 } from "@/types/daily-report";
 
 const MIN_WORK_TIME = 8 * 60;
-const MAX_WORK_TIME = 20 * 60;
+const MAX_WORK_TIME = 24 * 60;
 // 通常勤務時間は暫定で9:00〜17:30。実際の社内ルールに合わせて変更します。
 const NORMAL_START_TIME = 9 * 60;
 const NORMAL_END_TIME = 17 * 60 + 30;
@@ -16,7 +16,8 @@ export function timeToMinutes(time: string): number | null {
   if (!match) return null;
   const hours = Number(match[1]);
   const minutes = Number(match[2]);
-  if (hours > 23 || minutes > 59) return null;
+  if (minutes > 59 || hours > 24) return null;
+  if (hours === 24) return minutes === 0 ? 24 * 60 : null;
   return hours * 60 + minutes;
 }
 
@@ -79,6 +80,9 @@ export function validateDailyReport(input: DailyReportInput): string[] {
     errors.push("作業行を1件以上追加してください。");
     return errors;
   }
+  if (input.items.length > 64) {
+    errors.push("作業行は最大64件です（08:00〜24:00を15分単位で管理します）。");
+  }
 
   const checked: Array<{ index: number; start: number; end: number }> = [];
   input.items.forEach((item, index) => {
@@ -90,13 +94,13 @@ export function validateDailyReport(input: DailyReportInput): string[] {
       errors.push(`${row}行目：開始時刻と終了時刻を入力してください。`);
       return;
     }
-    if (start < MIN_WORK_TIME || end > MAX_WORK_TIME || end < MIN_WORK_TIME || start > MAX_WORK_TIME) {
-      errors.push(`${row}行目：時刻は8:00〜20:00の範囲で入力してください。`);
+    if (start < MIN_WORK_TIME || start >= MAX_WORK_TIME ||
+        end <= MIN_WORK_TIME || end > MAX_WORK_TIME) {
+      errors.push(`${row}行目：時刻は8:00〜24:00の範囲で入力してください（24:00は終了時刻のみ指定できます）。`);
     }
     if (start % 15 !== 0 || end % 15 !== 0) errors.push(`${row}行目：時刻は15分単位で入力してください。`);
     if (start >= end) errors.push(`${row}行目：開始時刻は終了時刻より前にしてください。`);
     if (!WORK_CATEGORIES.includes(item.category)) errors.push(`${row}行目：作業分類を選択してください。`);
-    if (!item.content.trim()) errors.push(`${row}行目：作業内容を入力してください。`);
     if (start < end) checked.push({ index, start, end });
   });
 

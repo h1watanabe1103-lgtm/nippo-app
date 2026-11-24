@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { countPlanMinutes, minutesToLabel, validateBusinessPlan } from "@/lib/business-plan";
+import { getNextJapaneseBusinessDay } from "@/lib/japanese-business-day";
 import {
   PLAN_CATEGORIES,
   PLAN_TIME_BANDS,
@@ -43,7 +44,8 @@ function formatJapaneseDate(dateText: string): string {
 }
 
 function formatPlanDateSentence(dateText: string): string {
-  const [, month, day] = dateText.split("-").map(Number);
+  const nextBusinessDate = getNextJapaneseBusinessDay(dateText);
+  const [, month, day] = nextBusinessDate.split("-").map(Number);
   if (!month || !day) return "";
   return `${month}月 ${day}日に行なう業務です`;
 }
@@ -64,13 +66,17 @@ export default function BusinessPlanForm({
     priorityResponse: "",
     slots: blankSlots(),
   }));
+
   const [errors, setErrors] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [copying, setCopying] = useState(false);
   const [loadingCurrent, setLoadingCurrent] = useState(false);
 
   const totalMinutes = useMemo(() => countPlanMinutes(form.slots), [form.slots]);
+  const selectedUserName = users.find((user) => user.id === form.userId)?.name ?? "";
+
 
   useEffect(() => {
     let active = true;
@@ -212,6 +218,42 @@ export default function BusinessPlanForm({
     }
   }
 
+  async function exportExcel() {
+    setMessage("");
+    setErrors([]);
+    setExporting(true);
+    try {
+      const response = await fetch("/api/print/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!response.ok) {
+        const result = await response.json() as { error?: string; errors?: string[] };
+        setErrors(result.errors ?? [result.error ?? "原紙Excelを作成できませんでした。"]);
+        return;
+      }
+      const dailyReportIncluded = response.headers.get("X-Daily-Report-Included") === "true";
+      const exportedReportDate = response.headers.get("X-Daily-Report-Date") ?? form.targetDate;
+      setMessage(dailyReportIncluded
+        ? `業務計画書と${exportedReportDate}の日報を同じExcelに出力しました。`
+        : `同じ社員・${exportedReportDate}の日報が保存されていないため、業務計画書のみ出力しました。`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      const dateCode = form.targetDate.slice(5).replace("-", "");
+      const safeUserName = selectedUserName.replace(/[<>:"|?*\/\\]/g, "").replace(/\s+/g, "");
+      anchor.download = `${dateCode}業務計画書${safeUserName}.xlsx`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setErrors(["原紙Excelのダウンロードに失敗しました。"]);
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function savePlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const validationErrors = validateBusinessPlan(form);
@@ -249,8 +291,10 @@ export default function BusinessPlanForm({
       <div className="no-print mx-auto mb-5 flex max-w-6xl items-center justify-between gap-4">
         <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
         <div className="flex gap-2">
-          <button type="button" onClick={() => window.print()}
-            className="rounded-lg border bg-white px-4 py-2 text-sm">印刷する</button>
+          <button type="button" onClick={exportExcel} disabled={exporting || loadingCurrent}
+            className="rounded-lg border bg-white px-4 py-2 text-sm disabled:opacity-50">
+            {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
+          </button>
         </div>
       </div>
 
@@ -282,7 +326,13 @@ export default function BusinessPlanForm({
               <input type="date" required value={form.targetDate}
                 onChange={(event) => updateField("targetDate", event.target.value)}
                 className="mt-1 block w-full rounded border p-2" />
+              <span className="mt-1 block text-xs font-normal text-emerald-700">
+                業務予定日：{formatPlanDateSentence(form.targetDate)}
+              </span>
             </label>
+            <p className="text-xs text-slate-600 sm:col-span-2">
+              提出日は実際に記入する日です。業務計画書本文の日付は、提出日の翌営業日（土日・祝日を除く）になります。
+            </p>
             <label className="text-sm font-medium">
               氏名 *
               <select required value={form.userId}
@@ -503,8 +553,10 @@ export default function BusinessPlanForm({
 
           <div className="no-print flex flex-wrap justify-end gap-3 pb-8">
             <Link href="/" className="rounded-lg border bg-white px-4 py-2">キャンセル</Link>
-            <button type="button" onClick={() => window.print()}
-              className="rounded-lg border bg-white px-4 py-2">印刷プレビュー</button>
+            <button type="button" onClick={exportExcel} disabled={exporting || loadingCurrent}
+              className="rounded-lg border bg-white px-4 py-2 disabled:opacity-50">
+              {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
+            </button>
             <button type="submit" disabled={saving || loadingCurrent || users.length === 0}
               className="rounded-lg bg-slate-900 px-5 py-2 font-semibold text-white disabled:opacity-50">
               {saving ? "保存中..." : "業務計画を保存"}

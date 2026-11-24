@@ -1,6 +1,6 @@
 import { getDb, saveDb } from "@/lib/db";
 import { validateDailyReport } from "@/lib/report-calculations";
-import type { DailyReportInput } from "@/types/daily-report";
+import type { DailyReportInput, WorkRow } from "@/types/daily-report";
 
 export const runtime = "nodejs";
 
@@ -24,10 +24,96 @@ function isDailyReportInput(value: unknown): value is DailyReportInput {
     typeof item.category === "string" &&
     typeof item.content === "string" &&
     typeof item.deliverable === "string" &&
+    typeof item.isCompleted === "boolean" &&
     typeof item.issueAndAction === "string"
   );
 }
 
+/**
+ * 指定した社員・日付の日報を取得します。
+ * 日報が未登録の場合は report:null を返します。
+ */
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const targetDate = params.get("targetDate") ?? "";
+  const userIdText = params.get("userId") ?? "";
+  const userId = Number(userIdText);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate) ||
+      !/^\d+$/.test(userIdText) ||
+      !Number.isInteger(userId) ||
+      userId <= 0) {
+    return Response.json({ error: "日付または社員の指定が正しくありません。" }, { status: 400 });
+  }
+
+  try {
+    const db = await getDb();
+    const reportStatement = db.prepare(
+      `SELECT id, user_id, target_date, reflection, late_early_out_minutes
+       FROM daily_reports
+       WHERE user_id = ? AND target_date = ?`
+    );
+
+    let report: Record<string, unknown> | null = null;
+    try {
+      reportStatement.bind([userId, targetDate]);
+      if (reportStatement.step()) {
+        report = reportStatement.getAsObject() as Record<string, unknown>;
+      }
+    } finally {
+      reportStatement.free();
+    }
+
+    if (!report) return Response.json({ report: null });
+
+    const reportId = Number(report.id);
+    const itemStatement = db.prepare(
+`SELECT id, start_time, end_time, category, content, is_completed, deliverable, issue_and_action
+       FROM report_items
+       WHERE daily_report_id = ?
+       ORDER BY sort_order, id`
+    );
+
+    const items: WorkRow[] = [];
+    try {
+      itemStatement.bind([reportId]);
+      while (itemStatement.step()) {
+        const item = itemStatement.getAsObject() as Record<string, unknown>;
+        items.push({
+          id: `saved-${String(item.id)}`,
+          startTime: String(item.start_time ?? ""),
+          endTime: String(item.end_time ?? ""),
+          category: String(item.category ?? "その他") as WorkRow["category"],
+          content: String(item.content ?? ""),
+          deliverable: String(item.deliverable ?? ""),
+          isCompleted: Number(item.is_completed) === 1,
+          issueAndAction: String(item.issue_and_action ?? ""),
+        });
+      }
+    } finally {
+      itemStatement.free();
+    }
+
+    return Response.json({
+      report: {
+        reportId,
+        targetDate: String(report.target_date),
+        userId: Number(report.user_id),
+        reflection: String(report.reflection ?? ""),
+        lateEarlyOutMinutes: Number(report.late_early_out_minutes ?? 0),
+        items,
+      },
+    });
+  } catch (error) {
+    console.error("日報の取得に失敗しました:", error);
+    return Response.json({ error: "日報の読み込みに失敗しました。" }, { status: 500 });
+  }
+}
+
+/**
+ * 同じ社員・日付の日報があれば更新し、なければ新規登録します。
+ * 既存の日報IDを維持するため、関連する業務計画書データは残ります。
+ */
 export async function POST(request: Request) {
   let body: unknown;
   try {
@@ -63,50 +149,64 @@ export async function POST(request: Request) {
       const duplicate = db.prepare(
         "SELECT id FROM daily_reports WHERE user_id = ? AND target_date = ?"
       );
-      let exists = false;
+      let reportId = 0;
       try {
         duplicate.bind([body.userId, body.targetDate]);
-        exists = duplicate.step();
+        if (duplicate.step()) {
+          reportId = Number((duplicate.getAsObject() as { id: number }).id);
+        }
       } finally {
         duplicate.free();
       }
-      if (exists) {
-        db.run("ROLLBACK");
-        return Response.json({ error: "この社員・日付の日報はすでに登録されています。" }, { status: 409 });
+
+      const mode = reportId > 0 ? "updated" : "created";
+      if (reportId > 0) {
+        db.run(
+          `UPDATE daily_reports
+           SET reflection = ?, late_early_out_minutes = ?, updated_at = CURRENT_TIMESTAMP
+           WHERE id = ?`,
+          [body.reflection, body.lateEarlyOutMinutes, reportId]
+        );
+        db.run("DELETE FROM report_items WHERE daily_report_id = ?", [reportId]);
+      } else {
+        db.run(
+          `INSERT INTO daily_reports
+            (user_id, target_date, submit_date, reflection, late_early_out_minutes, report_status, plan_status)
+           VALUES (?, ?, NULL, ?, ?, 'draft', 'draft')`,
+          [body.userId, body.targetDate, body.reflection, body.lateEarlyOutMinutes]
+        );
+
+        const idResult = db.exec("SELECT last_insert_rowid()");
+        reportId = Number(idResult[0]?.values[0]?.[0]);
+        if (!Number.isInteger(reportId) || reportId <= 0) {
+          throw new Error("日報IDを取得できませんでした。");
+        }
       }
-
-      // SQLを直接記述し、値はプレースホルダーにバインドします。
-      db.run(
-        `INSERT INTO daily_reports
-          (user_id, target_date, submit_date, reflection, late_early_out_minutes, report_status, plan_status)
-         VALUES (?, ?, NULL, ?, ?, 'draft', 'draft')`,
-        [body.userId, body.targetDate, body.reflection, body.lateEarlyOutMinutes]
-      );
-
-      const idResult = db.exec("SELECT last_insert_rowid()");
-      const reportId = Number(idResult[0]?.values[0]?.[0]);
-      if (!Number.isInteger(reportId) || reportId <= 0) throw new Error("日報IDを取得できませんでした。");
 
       for (const [index, item] of body.items.entries()) {
         db.run(
           `INSERT INTO report_items
             (daily_report_id, start_time, end_time, category, content, is_completed, deliverable, issue_and_action, sort_order)
-           VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [reportId, item.startTime, item.endTime, item.category, item.content,
-            item.deliverable, item.issueAndAction, index + 1]
+            item.isCompleted ? 1 : 0, item.deliverable, item.issueAndAction, index + 1]
         );
       }
 
       db.run("COMMIT");
       saveDb(db);
-      return Response.json({ message: "日報を保存しました。", reportId }, { status: 201 });
+      return Response.json({
+        message: mode === "updated" ? "既存の日報を更新しました。" : "日報を保存しました。",
+        reportId,
+        mode,
+      }, { status: mode === "updated" ? 200 : 201 });
     } catch (error) {
       try { db.run("ROLLBACK"); } catch { /* 既に確定済みの場合 */ }
       throw error;
     }
   } catch (error) {
     if (String(error).includes("UNIQUE constraint failed: daily_reports.user_id")) {
-      return Response.json({ error: "この社員・日付の日報はすでに登録されています。" }, { status: 409 });
+      return Response.json({ error: "この社員・日付の日報を同時に保存できませんでした。再度保存してください。" }, { status: 409 });
     }
     console.error("日報の保存に失敗しました:", error);
     return Response.json({ error: "日報の保存に失敗しました。" }, { status: 500 });
