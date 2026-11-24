@@ -24,6 +24,7 @@ function isDailyReportInput(value: unknown): value is DailyReportInput {
     typeof item.category === "string" &&
     typeof item.content === "string" &&
     typeof item.deliverable === "string" &&
+    typeof item.isCompleted === "boolean" &&
     typeof item.issueAndAction === "string"
   );
 }
@@ -67,7 +68,7 @@ export async function GET(request: Request) {
 
     const reportId = Number(report.id);
     const itemStatement = db.prepare(
-      `SELECT id, start_time, end_time, category, content, deliverable, issue_and_action
+`SELECT id, start_time, end_time, category, content, is_completed, deliverable, issue_and_action
        FROM report_items
        WHERE daily_report_id = ?
        ORDER BY sort_order, id`
@@ -85,6 +86,7 @@ export async function GET(request: Request) {
           category: String(item.category ?? "その他") as WorkRow["category"],
           content: String(item.content ?? ""),
           deliverable: String(item.deliverable ?? ""),
+          isCompleted: Number(item.is_completed) === 1,
           issueAndAction: String(item.issue_and_action ?? ""),
         });
       }
@@ -185,9 +187,9 @@ export async function POST(request: Request) {
         db.run(
           `INSERT INTO report_items
             (daily_report_id, start_time, end_time, category, content, is_completed, deliverable, issue_and_action, sort_order)
-           VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [reportId, item.startTime, item.endTime, item.category, item.content,
-            item.deliverable, item.issueAndAction, index + 1]
+            item.isCompleted ? 1 : 0, item.deliverable, item.issueAndAction, index + 1]
         );
       }
 
