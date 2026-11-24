@@ -493,7 +493,11 @@ async function applyTemplate(
   }
 
   if (options?.activeTab !== undefined) {
-    updates.set("xl/workbook.xml", (xml) => setWorkbookActiveTab(xml, options.activeTab!));
+    const existingWorkbookUpdate = updates.get("xl/workbook.xml");
+    updates.set("xl/workbook.xml", (xml) => setWorkbookActiveTab(
+      existingWorkbookUpdate ? existingWorkbookUpdate(xml) : xml,
+      options.activeTab!
+    ));
     for (const [sheetFile, selected] of [
       ["xl/worksheets/sheet1.xml", options.activeTab === 0],
       ["xl/worksheets/sheet2.xml", options.activeTab === 1],
