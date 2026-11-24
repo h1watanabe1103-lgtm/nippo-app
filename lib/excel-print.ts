@@ -280,22 +280,22 @@ function buildDailyDetailSheetXml(data: DailyDetailData): string {
   );
   rows.push(
     '<row r="2" ht="22" customHeight="1">' +
-      makeDetailCell("A2", "対象日", 45) +
-      makeDetailCell("B2", metaDate, 45) +
-      makeDetailCell("D2", "氏名", 45) +
-      makeDetailCell("E2", data.userName, 45) +
+      makeDetailCell("A2", "対象日", 76) +
+      makeDetailCell("B2", metaDate, 76) +
+      makeDetailCell("D2", "氏名", 76) +
+      makeDetailCell("E2", data.userName, 76) +
     "</row>"
   );
   rows.push(
     '<row r="3" ht="54" customHeight="1">' +
-      makeDetailCell("A3", "一日の反省及び所感", 45) +
-      makeDetailCell("B3", data.reflection || "", 17) +
+      makeDetailCell("A3", "一日の反省及び所感", 76) +
+      makeDetailCell("B3", data.reflection || "", 171) +
     "</row>"
   );
   rows.push(
     '<row r="5" ht="24" customHeight="1">' +
       headers.map((header, index) => makeDetailCell(
-        String.fromCharCode(65 + index) + "5", header, 2
+        String.fromCharCode(65 + index) + "5", header, 172
       )).join("") +
     "</row>"
   );
@@ -329,11 +329,11 @@ function buildDailyDetailSheetXml(data: DailyDetailData): string {
         makeDetailCell("A" + row, index + 1, 2) +
         makeDetailCell("B" + row, item.startTime, 2) +
         makeDetailCell("C" + row, item.endTime, 2) +
-        makeDetailCell("D" + row, item.category, 17) +
-        makeDetailCell("E" + row, item.content, 17) +
+        makeDetailCell("D" + row, item.category, 171) +
+        makeDetailCell("E" + row, item.content, 171) +
         makeDetailCell("F" + row, durationText, 2) +
-        makeDetailCell("G" + row, item.deliverable, 17) +
-        makeDetailCell("H" + row, item.issueAndAction, 17) +
+        makeDetailCell("G" + row, item.deliverable, 171) +
+        makeDetailCell("H" + row, item.issueAndAction, 171) +
       "</row>"
     );
   });
@@ -389,6 +389,19 @@ function addDetailSheetContentType(xml: string): string {
   if (updated === xml) throw new Error("作業明細シートのファイル形式を登録できません。");
   return updated;
 }
+
+function addDetailSheetStyles(xml: string): string {
+  const cellXfs = xml.match(/<cellXfs count="(\\d+)">([\\s\\S]*?)<\\/cellXfs>/);
+  if (!cellXfs) throw new Error("Excelテンプレートのセル書式を読み取れません。");
+  const currentCount = Number(cellXfs[1]);
+  if (currentCount !== 171) {
+    throw new Error("Excelテンプレートのセル書式数が想定と異なります: " + currentCount);
+  }
+  const wrappedBody = '<xf numFmtId="0" fontId="3" fillId="0" borderId="3" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>';
+  const wrappedHeader = '<xf numFmtId="0" fontId="5" fillId="0" borderId="3" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>';
+  const replacement = '<cellXfs count="173">' + cellXfs[2] + wrappedBody + wrappedHeader + "</cellXfs>";
+  return xml.replace(cellXfs[0], replacement);
+}
 async function applyTemplate(
   sheetUpdates: Record<string, Record<string, CellValue>>,
   options?: {
@@ -418,6 +431,7 @@ async function applyTemplate(
     const lastRow = 5 + detailRowCount;
     updates.set("xl/workbook.xml", (xml) => addDetailSheetToWorkbook(xml, lastRow));
     updates.set("xl/_rels/workbook.xml.rels", addDetailSheetRelationship);
+    updates.set("xl/styles.xml", addDetailSheetStyles);
     updates.set("[Content_Types].xml", addDetailSheetContentType);
     additions.set("xl/worksheets/sheet3.xml", buildDailyDetailSheetXml(options.dailyDetail));
   }
@@ -498,7 +512,7 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   });
 
   const activityRanges: DailyActivityRange[] = [];
-  placements.forEach((placement, index) => {
+  placements.forEach((placement) => {
     const safeToDisplayAsBlock = Array.from(
       { length: placement.range.endRow - placement.range.startRow + 1 },
       (_unused, offset) => placement.range.startRow + offset
