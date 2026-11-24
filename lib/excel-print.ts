@@ -250,9 +250,19 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
     merges.push("P" + start + ":T" + end);
   }
 
+  // 時刻欄は元の行高を保てるよう、分割前の時間幅で縦結合します。
+  // 08:00～18:00は元の30分行ごとに2区間、18:00～24:00は元の1時間行ごとに4区間です。
+  for (let sourceRow = 9; sourceRow <= 28; sourceRow += 1) {
+    const firstRow = 9 + (sourceRow - 9) * 2;
+    merges.push("A" + firstRow + ":B" + (firstRow + 1));
+  }
+  for (let sourceRow = 29; sourceRow <= 34; sourceRow += 1) {
+    const firstRow = 49 + (sourceRow - 29) * 4;
+    merges.push("A" + firstRow + ":B" + (firstRow + 3));
+  }
+  merges.push("A73:B73");
+
   for (let row = 9; row <= 73; row += 1) {
-    // 原紙の時間欄（A:B）の結合を15分区間ごとに復元します。
-    merges.push("A" + row + ":B" + row);
     if (!occupiedRows.has(row)) {
       merges.push("C" + row + ":F" + row);
       merges.push("G" + row + ":J" + row);
