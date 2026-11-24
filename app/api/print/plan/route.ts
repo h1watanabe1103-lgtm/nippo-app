@@ -74,7 +74,7 @@ export async function POST(request: Request) {
         const savedReport = reportStatement.getAsObject();
         const reportId = Number(savedReport.id);
         const itemStatement = db.prepare(`
-          SELECT id, start_time, end_time, category, content, deliverable, issue_and_action
+          SELECT id, start_time, end_time, category, content, is_completed, deliverable, issue_and_action
           FROM report_items
           WHERE daily_report_id = ?
           ORDER BY sort_order, id
@@ -91,6 +91,7 @@ export async function POST(request: Request) {
               category: String(item.category) as DailyReportInput["items"][number]["category"],
               content: String(item.content ?? ""),
               deliverable: String(item.deliverable ?? ""),
+              isCompleted: Number(item.is_completed) === 1,
               issueAndAction: String(item.issue_and_action ?? ""),
             });
           }
