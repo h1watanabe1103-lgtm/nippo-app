@@ -554,10 +554,9 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   placements.slice(0, detailSlots.length).forEach((placement, index) => {
     const slot = detailSlots[index];
     const item = placement.item;
-    const description = item.content.trim() || item.category;
-    cells[slot.text] =
-      item.startTime + "～" + item.endTime + "\n" +
-      (item.category ? item.category + "：" : "") + description;
+    // 原紙の見本に合わせ、番号の横には作業内容だけを1行で表示します。
+    // 開始時刻・終了時刻は表示文には加えず、所要時間は右側の「計」欄へ出します。
+    cells[slot.text] = item.content.trim() || item.category;
 
     const [hours, minutes] = splitMinutes(placement.durationMinutes);
     cells[slot.hours] = hours;
