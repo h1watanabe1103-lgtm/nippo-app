@@ -481,6 +481,17 @@ async function applyTemplate(
     });
   }
 
+  if (options?.dailyDetail) {
+    const detailRowCount = Math.max(1, options.dailyDetail.items.length);
+    const lastRow = 5 + detailRowCount;
+    updates.set("xl/workbook.xml", (xml) => addDetailSheetToWorkbook(xml, lastRow));
+    updates.set("xl/_rels/workbook.xml.rels", addDetailSheetRelationship);
+    updates.set("xl/styles.xml", addDetailSheetStyles);
+    updates.set("[Content_Types].xml", addDetailSheetContentType);
+    updates.set("docProps/app.xml", addDetailSheetAppProperties);
+    additions.set("xl/worksheets/sheet3.xml", buildDailyDetailSheetXml(options.dailyDetail));
+  }
+
   if (options?.activeTab !== undefined) {
     updates.set("xl/workbook.xml", (xml) => setWorkbookActiveTab(xml, options.activeTab!));
     for (const [sheetFile, selected] of [
@@ -493,17 +504,6 @@ async function applyTemplate(
         selected
       ));
     }
-  }
-
-  if (options?.dailyDetail) {
-    const detailRowCount = Math.max(1, options.dailyDetail.items.length);
-    const lastRow = 5 + detailRowCount;
-    updates.set("xl/workbook.xml", (xml) => addDetailSheetToWorkbook(xml, lastRow));
-    updates.set("xl/_rels/workbook.xml.rels", addDetailSheetRelationship);
-    updates.set("xl/styles.xml", addDetailSheetStyles);
-    updates.set("[Content_Types].xml", addDetailSheetContentType);
-    updates.set("docProps/app.xml", addDetailSheetAppProperties);
-    additions.set("xl/worksheets/sheet3.xml", buildDailyDetailSheetXml(options.dailyDetail));
   }
 
   return updateZipEntries(source, updates, additions);
