@@ -145,7 +145,7 @@ function rewriteRowXml(
     let nextAttributes = attributes.replace(/\br="\d+"/, 'r="' + targetRow + '"');
     const sourceHeight = nextAttributes.match(/\bht="([\d.]+)"/);
     if (sourceHeight && heightDivisor > 1) {
-      // 15分の各行へ元の高さを均等配分し、時間帯全体の高さと原紙の印刷領域を保ちます。
+      // 元の行高を指定した分割数で配分し、15分行の高さを調整します。
       const dividedHeight = Number(sourceHeight[1]) / heightDivisor;
       nextAttributes = nextAttributes.replace(/\bht="[^"]*"/, 'ht="' + dividedHeight + '"');
     }
@@ -269,13 +269,13 @@ function expandDailyScheduleRows(xml: string, activityRanges: DailyActivityRange
 function adjustDailySheetLayout(xml: string): string {
   // ブックを開いたときに「1ページ」の透かしが見える改ページプレビューを避けます。
   let result = xml.replace(
-    /(<sheetView\\b[^>]*\\bview=")[^"]*"/,
-    '$1normal"'
+    /(<sheetView\b[^>]*\bview=")[^"]*"/,
+    (_match, prefix: string) => prefix + 'normal"'
   );
   // 15分行を全時間帯で同じ高さにした分、A4横の1ページに収める倍率に調整します。
   result = result.replace(
-    /(<pageSetup\\b[^>]*\\bscale=")\\d+(")/,
-    '$178$2'
+    /(<pageSetup\b[^>]*\bscale=")\d+(")/,
+    (_match, prefix: string, suffix: string) => prefix + "78" + suffix
   );
   return result;
 }
