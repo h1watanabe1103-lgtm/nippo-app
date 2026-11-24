@@ -89,7 +89,7 @@
 
 - 2026-11-24、開発PCでコミット `84f5917` 時点の `npm run lint` と `npm run build` は成功（ユーザー実行ログで確認）。
 - コミット `9542d52` に対するGitHub Actions実行 `45321649333` で、`npm ci` / `npm run lint` / `npm run build` が成功。
-- 下部6枠の1行配置への修正コミット `7e54351` はGitHub Actions実行中。
+- 下部6枠の1行配置への修正コミット `7e54351` に対するGitHub Actions実行 `45349518454` で `npm ci` / `npm run lint` / `npm run build` がすべて成功。
 - 日付ラベル・作業の時刻順ソート・下部6枠の作業明細出力を追加。コミット `1613865` でCI実行中。
 - 日報Excel出力500エラーの原因は、patchCellのセル検索正規表現が隣接した空セルをまとめていたこと。セル開始タグの検索を最短一致に変更し、原紙sheet1.xmlの1145セルが1145個の別々のセル参照として取得できることをローカル検証した。
 - 修正コミット `0c7f31a` に対するGitHub Actions実行 `45325753023` で、`npm ci` / `npm run lint` / `npm run build` がすべて成功。
