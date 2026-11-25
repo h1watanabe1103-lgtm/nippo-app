@@ -608,6 +608,73 @@ function setColumnWidthPixels(xml: string, columnNumber: number, pixelWidth: num
   return xml.slice(0, sheetData.index) + replacement + xml.slice(sheetData.index);
 }
 
+function setPlanPrintToOneA4Page(xml: string): string {
+  const setAttribute = (tag: string, name: string, value: string): string => {
+    const attribute = new RegExp("\\b" + name + "=\"[^\"]*\"");
+    return attribute.test(tag)
+      ? tag.replace(attribute, name + "=\"" + value + "\"")
+      : tag.replace(/\s*\/>$/, " " + name + "=\"" + value + "\"/>");
+  };
+
+  // Excelに「ページ数に合わせて印刷する」ことを明示します。
+  // sheetPrがない原紙にも対応し、既存のtabColorなどの設定は残します。
+  const sheetPr = xml.match(/<sheetPr\b[^>]*\/>|<sheetPr\b[^>]*>[\s\S]*?<\/sheetPr>/);
+  if (sheetPr) {
+    let updated = sheetPr[0];
+    const pageSetUpPr = updated.match(/<pageSetUpPr\b[^>]*\/>/);
+    if (pageSetUpPr) {
+      updated = updated.replace(
+        pageSetUpPr[0],
+        setAttribute(pageSetUpPr[0], "fitToPage", "1")
+      );
+    } else if (/\/>$/.test(updated)) {
+      const opening = updated.replace(/\/>$/, ">");
+      updated = opening + '<pageSetUpPr fitToPage="1"/></sheetPr>';
+    } else {
+      updated = updated.replace(
+        /<\/sheetPr>$/,
+        '<pageSetUpPr fitToPage="1"/></sheetPr>'
+      );
+    }
+    xml = xml.replace(sheetPr[0], updated);
+  } else {
+    const insertion = xml.match(/<dimension\b/);
+    if (!insertion || insertion.index === undefined) {
+      throw new Error("業務計画書シートの設定位置を特定できません。");
+    }
+    xml = xml.slice(0, insertion.index) +
+      '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
+      xml.slice(insertion.index);
+  }
+
+  // A4（paperSize=9）に指定し、横幅・縦幅ともに1ページへ縮小します。
+  // 原紙にorientationが設定されている場合はその向きを維持します。
+  const pageSetup = xml.match(/<pageSetup\b[^>]*\/>/);
+  if (pageSetup) {
+    let updated = pageSetup[0]
+      .replace(/\s+scale="[^"]*"/, "");
+    updated = setAttribute(updated, "paperSize", "9");
+    updated = setAttribute(updated, "fitToWidth", "1");
+    updated = setAttribute(updated, "fitToHeight", "1");
+    xml = xml.replace(pageSetup[0], updated);
+  } else {
+    const setup = '<pageSetup paperSize="9" fitToWidth="1" fitToHeight="1"/>';
+    const margins = xml.match(/<pageMargins\b[^>]*\/>/);
+    if (margins) {
+      xml = xml.replace(margins[0], margins[0] + setup);
+    } else {
+      const sheetDataEnd = xml.indexOf("</sheetData>");
+      if (sheetDataEnd < 0) {
+        throw new Error("業務計画書シートの印刷設定を挿入できません。");
+      }
+      const position = sheetDataEnd + "</sheetData>".length;
+      xml = xml.slice(0, position) + setup + xml.slice(position);
+    }
+  }
+
+  return xml;
+}
+
 async function applyTemplate(
   sheetUpdates: Record<string, Record<string, CellValue>>,
   options?: {
@@ -624,8 +691,9 @@ async function applyTemplate(
     updates.set(sheetFile, (xml) => {
       let result = xml;
       if (sheetFile === "xl/worksheets/sheet2.xml") {
-        // 業務計画書のD列は指定どおり123ピクセルに固定します。
+        // 業務計画書のD列は123ピクセル、印刷はA4一枚に収めます。
         result = setColumnWidthPixels(result, 4, 123);
+        result = setPlanPrintToOneA4Page(result);
       }
       if (sheetFile === "xl/worksheets/sheet1.xml") {
         result = updateDailyActivityMerges(result, options?.dailyActivityRanges ?? []);
