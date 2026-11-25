@@ -537,25 +537,25 @@ function setColumnWidthPixels(xml: string, columnNumber: number, pixelWidth: num
     throw new Error("列幅のピクセル数が正しくありません。");
   }
 
-  const width = ((pixelWidth - 5) / 7).toFixed(10).replace(/0+$/, "").replace(/\\.$/, "");
-  const colsBlock = xml.match(/<cols\\b([^>]*)>([\\s\\S]*?)<\\/cols>/);
+  const width = ((pixelWidth - 5) / 7).toFixed(10).replace(/0+$/, "").replace(/\.$/, "");
+  const colsBlock = xml.match(/<cols\b([^>]*)>([\s\S]*?)<\/cols>/);
   const columns = colsBlock
-    ? Array.from(colsBlock[2].matchAll(/<col\\b[^>]*\\/>/g)).map((match) => match[0])
+    ? Array.from(colsBlock[2].matchAll(/<col\b[^>]*\/>/g)).map((match) => match[0])
     : [];
 
   const setAttribute = (tag: string, name: string, value: string): string => {
-    const attribute = new RegExp("\\\\b" + name + "=\"[^\"]*\"");
+    const attribute = new RegExp("\\b" + name + "=\"[^\"]*\"");
     return attribute.test(tag)
       ? tag.replace(attribute, name + "=\"" + value + "\"")
-      : tag.replace(/\\s*\\/>$/, " " + name + "=\"" + value + "\"/>");
+      : tag.replace(/\s*\/>$/, " " + name + "=\"" + value + "\"/>");
   };
 
   const updatedColumns: Array<{ min: number; xml: string }> = [];
   let found = false;
 
   for (const column of columns) {
-    const min = Number(column.match(/\\bmin="(\\d+)"/)?.[1]);
-    const max = Number(column.match(/\\bmax="(\\d+)"/)?.[1]);
+    const min = Number(column.match(/\bmin="(\d+)"/)?.[1]);
+    const max = Number(column.match(/\bmax="(\d+)"/)?.[1]);
     if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min) {
       throw new Error("Excelテンプレートの列幅定義を読み取れません。");
     }
@@ -603,7 +603,7 @@ function setColumnWidthPixels(xml: string, columnNumber: number, pixelWidth: num
     updatedColumns.map((column) => column.xml).join("") + "</cols>";
 
   if (colsBlock) return xml.replace(colsBlock[0], replacement);
-  const sheetData = xml.match(/<sheetData\\b/);
+  const sheetData = xml.match(/<sheetData\b/);
   if (!sheetData) throw new Error("Excelテンプレートのシートデータを読み取れません。");
   return xml.slice(0, sheetData.index) + replacement + xml.slice(sheetData.index);
 }
