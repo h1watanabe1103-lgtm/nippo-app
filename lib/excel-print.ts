@@ -773,7 +773,8 @@ export async function createDailyReportExcel(input: DailyReportInput, userName: 
 export async function createBusinessPlanExcel(
   input: BusinessPlanInput,
   userName: string,
-  dailyReport?: DailyReportInput
+  dailyReport?: DailyReportInput,
+  activeTab: 0 | 1 = 1
 ): Promise<Buffer> {
   // 提出日は記入日、本文の日付は翌営業日として別々に出力します。
   const { year, month, day } = dateParts(input.targetDate);
@@ -807,10 +808,10 @@ export async function createBusinessPlanExcel(
       dailyActivityRanges: daily.activityRanges,
       dailyTaskStartRows: daily.taskStartRows,
       dailyTaskEndRows: daily.taskEndRows,
-      activeTab: 1,
+      activeTab,
     });
   }
 
-  // 日報が未登録なら、日報シートには触れず業務計画書だけを出力します。
-  return applyTemplate(sheetUpdates, { activeTab: 1 });
+  // 日報データがない場合も原紙2シートを維持し、日報シート側はテンプレートの空欄を保ちます。
+  return applyTemplate(sheetUpdates, { activeTab });
 }
