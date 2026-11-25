@@ -63,6 +63,8 @@
 - DBには`submit_date`列があるが、日報保存APIはNULLを登録し、日報Excelは`targetDate`を作成年月日に使用している。
 - targetDateとsubmit_dateを別々に扱う必要があるか、業務上の定義を確認する。
 
+- Excel出力の統合：日報画面からの出力でも、同じ社員・同じ日付の `daily_reports` / `plan_items` に保存された業務計画データを読み込み、日報と業務計画書の2シートを同じブックへ出力。業務計画書画面からの出力とファイル名を `MMDD日報氏名.xlsx` に統一。
+
 ### PR構成の整理
 
 - PR #4（ExcelJSで原紙を編集する案）とPR #5（XLSX内部XMLを直接更新する案）は、mainから分岐した別実装。
