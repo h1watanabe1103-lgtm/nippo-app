@@ -49,7 +49,8 @@ export async function GET(request: Request) {
   try {
     const db = await getDb();
     const reportStatement = db.prepare(
-      `SELECT id, user_id, target_date, reflection, late_early_out_minutes
+      `SELECT id, user_id, target_date, reflection, late_early_out_minutes, report_status,
+              (SELECT COUNT(*) FROM report_items WHERE daily_report_id = daily_reports.id) AS report_item_count
        FROM daily_reports
        WHERE user_id = ? AND target_date = ?`
     );
@@ -65,6 +66,14 @@ export async function GET(request: Request) {
     }
 
     if (!report) return Response.json({ report: null });
+
+    // 業務計画書だけが保存されている日付は、作業日報の編集対象として扱いません。
+    const hasDailyReport =
+      ["saved", "submitted"].includes(String(report.report_status)) ||
+      Number(report.report_item_count ?? 0) > 0 ||
+      String(report.reflection ?? "") !== "" ||
+      Number(report.late_early_out_minutes ?? 0) !== 0;
+    if (!hasDailyReport) return Response.json({ report: null });
 
     const reportId = Number(report.id);
     const itemStatement = db.prepare(
@@ -128,6 +137,7 @@ export async function POST(request: Request) {
 
   const errors = validateDailyReport(body);
   if (errors.length) return Response.json({ errors }, { status: 400 });
+  const createOnly = isRecord(body) && body.createOnly === true;
 
   try {
     const db = await getDb();
@@ -161,9 +171,13 @@ export async function POST(request: Request) {
 
       const mode = reportId > 0 ? "updated" : "created";
       if (reportId > 0) {
+        if (createOnly) {
+          throw new Error("DUPLICATE_TARGET_EXISTS");
+        }
         db.run(
           `UPDATE daily_reports
-           SET reflection = ?, late_early_out_minutes = ?, updated_at = CURRENT_TIMESTAMP
+           SET reflection = ?, late_early_out_minutes = ?, report_status = 'saved',
+               updated_at = CURRENT_TIMESTAMP
            WHERE id = ?`,
           [body.reflection, body.lateEarlyOutMinutes, reportId]
         );
@@ -172,7 +186,7 @@ export async function POST(request: Request) {
         db.run(
           `INSERT INTO daily_reports
             (user_id, target_date, submit_date, reflection, late_early_out_minutes, report_status, plan_status)
-           VALUES (?, ?, NULL, ?, ?, 'draft', 'draft')`,
+           VALUES (?, ?, NULL, ?, ?, 'saved', 'draft')`,
           [body.userId, body.targetDate, body.reflection, body.lateEarlyOutMinutes]
         );
 
@@ -205,6 +219,12 @@ export async function POST(request: Request) {
       throw error;
     }
   } catch (error) {
+    if (error instanceof Error && error.message === "DUPLICATE_TARGET_EXISTS") {
+      return Response.json(
+        { error: "この日付には既存の日報または業務計画書があります。別の日付を選択してください。" },
+        { status: 409 }
+      );
+    }
     if (String(error).includes("UNIQUE constraint failed: daily_reports.user_id")) {
       return Response.json({ error: "この社員・日付の日報を同時に保存できませんでした。再度保存してください。" }, { status: 409 });
     }

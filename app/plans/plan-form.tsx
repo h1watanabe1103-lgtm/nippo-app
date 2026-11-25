@@ -53,14 +53,16 @@ function formatPlanDateSentence(dateText: string): string {
 export default function BusinessPlanForm({
   users,
   initialDate,
+  initialUserId,
 }: {
   users: BusinessPlanUser[];
   initialDate: string;
+  initialUserId?: number;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<BusinessPlanInput>(() => ({
     targetDate: initialDate,
-    userId: users[0]?.id ?? 0,
+    userId: initialUserId ?? users[0]?.id ?? 0,
     proposalCount: 0,
     resultCheckCount: 0,
     priorityResponse: "",
@@ -244,7 +246,7 @@ export default function BusinessPlanForm({
       anchor.href = url;
       const dateCode = form.targetDate.slice(5).replace("-", "");
       const safeUserName = selectedUserName.replace(/[<>:"|?*\/\\]/g, "").replace(/\s+/g, "");
-      anchor.download = `${dateCode}業務計画書${safeUserName}.xlsx`;
+      anchor.download = `${dateCode}日報${safeUserName}.xlsx`;
       anchor.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -289,7 +291,7 @@ export default function BusinessPlanForm({
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
       <div className="no-print mx-auto mb-5 flex max-w-6xl items-center justify-between gap-4">
-        <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
+        <Link href={`/?userId=${form.userId}`} className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
         <div className="flex gap-2">
           <button type="button" onClick={exportExcel} disabled={exporting || loadingCurrent}
             className="rounded-lg border bg-white px-4 py-2 text-sm disabled:opacity-50">
@@ -552,7 +554,7 @@ export default function BusinessPlanForm({
           </section>
 
           <div className="no-print flex flex-wrap justify-end gap-3 pb-8">
-            <Link href="/" className="rounded-lg border bg-white px-4 py-2">キャンセル</Link>
+            <Link href={`/?userId=${form.userId}`} className="rounded-lg border bg-white px-4 py-2">キャンセル</Link>
             <button type="button" onClick={exportExcel} disabled={exporting || loadingCurrent}
               className="rounded-lg border bg-white px-4 py-2 disabled:opacity-50">
               {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}

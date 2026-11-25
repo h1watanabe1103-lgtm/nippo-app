@@ -2,6 +2,14 @@ import initSqlJs, { type Database } from "sql.js";
 import fs from "node:fs";
 import path from "node:path";
 
+export const DEMO_EMPLOYEE_NAMES = [
+  "山田 太郎",
+  "佐藤 花子",
+  "鈴木 一郎",
+  "田中 美咲",
+  "高橋 健",
+] as const;
+
 let database: Database | null = null;
 const dbPath = path.join(process.cwd(), "nippo.db");
 
@@ -81,14 +89,24 @@ export async function getDb(): Promise<Database> {
     schemaChanged = true;
   }
 
-  const users = database.exec("SELECT COUNT(*) FROM users");
-  const userCount = Number(users[0]?.values[0]?.[0] ?? 0);
-  if (userCount === 0) {
-    database.run("INSERT INTO users (name) VALUES ('山田 太郎'), ('佐藤 花子'), ('鈴木 一郎')");
-    saveDb(database);
-  } else if (schemaChanged) {
-    saveDb(database);
+  // 既存の日報データを残したまま、デモ用の社員5名を不足分だけ追加します。
+  let usersChanged = false;
+  for (const name of DEMO_EMPLOYEE_NAMES) {
+    const userStatement = database.prepare("SELECT id FROM users WHERE name = ? LIMIT 1");
+    let exists = false;
+    try {
+      userStatement.bind([name]);
+      exists = userStatement.step();
+    } finally {
+      userStatement.free();
+    }
+    if (!exists) {
+      database.run("INSERT INTO users (name) VALUES (?)", [name]);
+      usersChanged = true;
+    }
   }
+
+  if (usersChanged || schemaChanged) saveDb(database);
   return database;
 }
 
