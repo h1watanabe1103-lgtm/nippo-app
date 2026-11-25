@@ -6,11 +6,22 @@ import type { BusinessPlanInput, PlanTaskInput, PlanTimeBandId } from "@/types/b
 export const runtime = "nodejs";
 
 function safeFilenamePart(value: string): string {
-  return value.replace(/[<>:"|?*\\/\\\\]/g, "").replace(/\\s+/g, "");
+  return value
+    .replace(/[<>:"|?*]/g, "")
+    .replaceAll("/", "")
+    .replaceAll(String.fromCharCode(92), "")
+    .split(" ").join("");
 }
 
 function isValidDate(value: string): boolean {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const parts = value.split("-");
+  if (parts.length !== 3 ||
+      parts[0].length !== 4 ||
+      parts[1].length !== 2 ||
+      parts[2].length !== 2 ||
+      parts.some((part) => part.length === 0 || [...part].some((character) => character < "0" || character > "9"))) {
+    return false;
+  }
   const parsed = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
@@ -26,7 +37,8 @@ export async function GET(request: Request) {
   const userId = Number(userIdText);
 
   if (!isValidDate(targetDate) ||
-      !/^\\d+$/.test(userIdText) ||
+      userIdText.length === 0 ||
+      [...userIdText].some((character) => character < "0" || character > "9") ||
       !Number.isInteger(userId) ||
       userId <= 0) {
     return Response.json({ error: "日付または社員の指定が正しくありません。" }, { status: 400 });
