@@ -112,7 +112,7 @@ export async function POST(request: Request) {
 
     const file = await createBusinessPlanExcel(body, userName, dailyReport);
     const dateCode = body.targetDate.slice(5).replace("-", "");
-    const filename = `${dateCode}業務計画書${safeFilenamePart(userName)}.xlsx`;
+    const filename = `${dateCode}日報${safeFilenamePart(userName)}.xlsx`;
     return new Response(new Uint8Array(file), {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
