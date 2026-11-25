@@ -274,7 +274,7 @@ function addReflectionCellStyle(xml: string): string {
   return xml.replace(cellXfs[0], '<cellXfs count="172">' + cellXfs[2] + style + '</cellXfs>');
 }
 
-function addTaskRowBottomBorderStyles(xml: string): string {
+function addTaskRowBoundaryBorderStyles(xml: string): string {
   const bordersBlock = xml.match(/<borders\b([^>]*)>([\s\S]*?)<\/borders>/);
   const xfsBlock = xml.match(/<cellXfs\b([^>]*)>([\s\S]*?)<\/cellXfs>/);
   if (!bordersBlock || !xfsBlock) throw new Error("Excelテンプレートの罫線・セル書式を読み取れません。");
@@ -291,26 +291,42 @@ function addTaskRowBottomBorderStyles(xml: string): string {
     throw new Error("Excelテンプレートの罫線・セル書式の定義数が一致しません。");
   }
 
-  // 既存の外枠・縦罫線などを保ったまま、下辺だけを細線にした罫線を複製します。
-  const dividerBorders = originalBorders.map((border) => {
-    const bottom = border.match(/<bottom\b[^>]*>[\s\S]*?<\/bottom>|<bottom\b[^>]*\/>/);
-    const thinBottom = '<bottom style="thin"><color indexed="64"/></bottom>';
-    if (bottom) return border.replace(bottom[0], thinBottom);
-    const top = border.match(/<top\b[^>]*>[\s\S]*?<\/top>|<top\b[^>]*\/>/);
-    if (top) return border.replace(top[0], top[0] + thinBottom);
-    const right = border.match(/<right\b[^>]*>[\s\S]*?<\/right>|<right\b[^>]*\/>/);
-    if (right) return border.replace(right[0], right[0] + thinBottom);
-    return border.replace("</border>", thinBottom + "</border>");
-  });
-  const updatedBorders = '<borders' +
-    bordersBlock[1].replace(/\bcount="\d+"/, 'count="' + (borderCount + borderCount) + '"') +
-    ">" + bordersBlock[2] + dividerBorders.join("") + "</borders>";
+  const thinEdge = (border: string, edge: "top" | "bottom"): string => {
+    const edgeElement = new RegExp("<" + edge + "\\b[^>]*>[\\s\\S]*?<\\/" + edge + ">|<" + edge + "\\b[^>]*/>");
+    const line = '<' + edge + ' style="thin"><color indexed="64"/></' + edge + '>';
+    if (edgeElement.test(border)) return border.replace(edgeElement, line);
 
-  // 現在の各セル書式を複製し、元のborderIdを「下辺あり」の対応罫線へ差し替えます。
-  const dividerStyles = originalStyles.map((style) => {
+    if (edge === "top") {
+      const right = border.match(/<right\b[^>]*>[\s\S]*?<\/right>|<right\b[^>]*\/>/);
+      if (right) return border.replace(right[0], right[0] + line);
+      const bottom = border.match(/<bottom\b[^>]*>[\s\S]*?<\/bottom>|<bottom\b[^>]*\/>/);
+      if (bottom) return border.replace(bottom[0], line + bottom[0]);
+      return border.replace("</border>", line + "</border>");
+    }
+
+    const diagonal = border.match(/<diagonal\b[^>]*>[\s\S]*?<\/diagonal>|<diagonal\b[^>]*\/>/);
+    if (diagonal) return border.replace(diagonal[0], line + diagonal[0]);
+    return border.replace("</border>", line + "</border>");
+  };
+
+  // 原紙の罫線を残したまま、上辺・下辺・上下両方の細線を持つ書式を用意します。
+  const bottomBorders = originalBorders.map((border) => thinEdge(border, "bottom"));
+  const topBorders = originalBorders.map((border) => thinEdge(border, "top"));
+  const topBottomBorders = originalBorders.map((border) =>
+    thinEdge(thinEdge(border, "top"), "bottom")
+  );
+  const allBorders = [...originalBorders, ...bottomBorders, ...topBorders, ...topBottomBorders];
+  const updatedBorders = '<borders' +
+    bordersBlock[1].replace(/\bcount="\d+"/, 'count="' + allBorders.length + '"') +
+    ">" + allBorders.join("") + "</borders>";
+
+  const cloneStyles = (borderOffset: number): string[] => originalStyles.map((style) => {
     const existing = style.match(/\bborderId="(\d+)"/);
     const oldBorderId = Number(existing?.[1] ?? "0");
-    const newBorderId = borderCount + oldBorderId;
+    if (oldBorderId >= borderCount) {
+      throw new Error("ExcelテンプレートのborderIdが範囲外です。");
+    }
+    const newBorderId = borderOffset + oldBorderId;
     if (existing) return style.replace(/\bborderId="\d+"/, 'borderId="' + newBorderId + '"');
     if (style.endsWith("/>")) {
       return style.replace(/\s*\/>$/, ' borderId="' + newBorderId + '"/>');
@@ -318,22 +334,27 @@ function addTaskRowBottomBorderStyles(xml: string): string {
     return style.replace("<xf", '<xf borderId="' + newBorderId + '"');
   });
 
-  for (const style of dividerStyles) {
+  const bottomStyles = cloneStyles(borderCount);
+  const topStyles = cloneStyles(borderCount * 2);
+  const topBottomStyles = cloneStyles(borderCount * 3);
+  for (const style of [...bottomStyles, ...topStyles, ...topBottomStyles]) {
     if ((style.match(/\bborderId=/g) ?? []).length !== 1) {
       throw new Error("作業区切り線のセル書式でborderIdが重複しています。");
     }
   }
 
+  const addedStyles = [...bottomStyles, ...topStyles, ...topBottomStyles];
   const updatedXfs = '<cellXfs' +
-    xfsBlock[1].replace(/\bcount="\d+"/, 'count="' + (styleCount + styleCount) + '"') +
-    ">" + xfsBlock[2] + dividerStyles.join("") + "</cellXfs>";
+    xfsBlock[1].replace(/\bcount="\d+"/, 'count="' + (styleCount + addedStyles.length) + '"') +
+    ">" + xfsBlock[2] + addedStyles.join("") + "</cellXfs>";
 
   return xml.replace(bordersBlock[0], updatedBorders).replace(xfsBlock[0], updatedXfs);
 }
 
-function applyTaskRowBottomBorders(xml: string, endRows: number[]): string {
-  if (endRows.length === 0) return xml;
-  const rowSet = new Set(endRows);
+function applyTaskRowBoundaryBorders(xml: string, startRows: number[], endRows: number[]): string {
+  const topRows = new Set(startRows);
+  const bottomRows = new Set(endRows);
+  if (topRows.size === 0 && bottomRows.size === 0) return xml;
   const baseStyleCount = 174;
 
   // C:T（作業分類～問題点と対策）のみ。U:ABの所感欄には線を伸ばしません。
@@ -344,17 +365,26 @@ function applyTaskRowBottomBorders(xml: string, endRows: number[]): string {
       (total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0
     );
     const rowNumber = Number(reference[2]);
-    if (columnNumber < 3 || columnNumber > 20 || !rowSet.has(rowNumber)) return cell;
+    if (columnNumber < 3 || columnNumber > 20) return cell;
+
+    const hasTop = topRows.has(rowNumber);
+    const hasBottom = bottomRows.has(rowNumber);
+    if (!hasTop && !hasBottom) return cell;
 
     const oldStyle = Number(cell.match(/\bs="(\d+)"/)?.[1] ?? "0");
-    const newStyle = baseStyleCount + oldStyle;
+    const offset = hasTop && hasBottom
+      ? baseStyleCount * 3
+      : hasTop
+        ? baseStyleCount * 2
+        : baseStyleCount;
+    const newStyle = offset + oldStyle;
     if (/\bs="\d+"/.test(cell)) return cell.replace(/\bs="\d+"/, 's="' + newStyle + '"');
     return cell.replace(/^<c\b/, '<c s="' + newStyle + '"');
   });
 }
 
 function addDailyReportStyles(xml: string): string {
-  return addTaskRowBottomBorderStyles(addTaskUnderlineStyles(addReflectionCellStyle(xml)));
+  return addTaskRowBoundaryBorderStyles(addTaskUnderlineStyles(addReflectionCellStyle(xml)));
 }
 
 function addTaskUnderlineStyles(xml: string): string {
@@ -497,6 +527,7 @@ async function applyTemplate(
   sheetUpdates: Record<string, Record<string, CellValue>>,
   options?: {
     dailyActivityRanges?: DailyActivityRange[];
+    dailyTaskStartRows?: number[];
     dailyTaskEndRows?: number[];
     activeTab?: 0 | 1;
   }
@@ -510,7 +541,11 @@ async function applyTemplate(
       if (sheetFile === "xl/worksheets/sheet1.xml") {
         result = updateDailyActivityMerges(result, options?.dailyActivityRanges ?? []);
         result = applyTaskNameUnderlines(result);
-        result = applyTaskRowBottomBorders(result, options?.dailyTaskEndRows ?? []);
+        result = applyTaskRowBoundaryBorders(
+          result,
+          options?.dailyTaskStartRows ?? [],
+          options?.dailyTaskEndRows ?? []
+        );
         result = result.replace(/(<c\b[^>]*\br="U9"[^>]*\bs=")\d+(")/, "$1" + "171" + "$2");
       }
       for (const [address, value] of Object.entries(values)) {
@@ -563,6 +598,7 @@ function dateParts(date: string) {
 function buildDailyReportCells(input: DailyReportInput, userName: string): {
   cells: Record<string, CellValue>;
   activityRanges: DailyActivityRange[];
+  taskStartRows: number[];
   taskEndRows: number[];
 } {
   const { year, month, day } = dateParts(input.targetDate);
@@ -632,15 +668,15 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   });
 
   const activityRanges: DailyActivityRange[] = [];
-  // 作業ごとの区切りは、最後の作業を除く各作業ブロックの終端行に付けます。
+  // 最初の作業の開始行に上線を付け、各作業の終了行に下線を付けます。
+  // これにより、作業間の区切りに加えて全体の先頭・末尾も線で囲みます。
   const chronologicalPlacements = [...placements].sort((a, b) =>
     a.item.startTime.localeCompare(b.item.startTime)
   );
-  const lastPlacement = chronologicalPlacements[chronologicalPlacements.length - 1];
+  const firstPlacement = chronologicalPlacements[0];
+  const taskStartRows = firstPlacement ? [firstPlacement.range.startRow] : [];
   const taskEndRows = [...new Set(
-    placements
-      .filter((placement) => placement !== lastPlacement)
-      .map((placement) => placement.range.endRow)
+    placements.map((placement) => placement.range.endRow)
   )].sort((a, b) => a - b);
 
   for (const [row, rowItems] of placementsByRow) {
@@ -717,6 +753,7 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   return {
     cells,
     activityRanges,
+    taskStartRows,
     taskEndRows,
   };
 }
@@ -724,7 +761,12 @@ export async function createDailyReportExcel(input: DailyReportInput, userName: 
   const daily = buildDailyReportCells(input, userName);
   return applyTemplate(
     { "xl/worksheets/sheet1.xml": daily.cells },
-    { dailyActivityRanges: daily.activityRanges, dailyTaskEndRows: daily.taskEndRows, activeTab: 0 }
+    {
+      dailyActivityRanges: daily.activityRanges,
+      dailyTaskStartRows: daily.taskStartRows,
+      dailyTaskEndRows: daily.taskEndRows,
+      activeTab: 0,
+    }
   );
 }
 
@@ -761,7 +803,12 @@ export async function createBusinessPlanExcel(
     // 計画対象日・同じ社員の日報があるときは、同じブックの日報シートにも反映します。
     const daily = buildDailyReportCells(dailyReport, userName);
     sheetUpdates["xl/worksheets/sheet1.xml"] = daily.cells;
-    return applyTemplate(sheetUpdates, { dailyActivityRanges: daily.activityRanges, dailyTaskEndRows: daily.taskEndRows, activeTab: 1 });
+    return applyTemplate(sheetUpdates, {
+      dailyActivityRanges: daily.activityRanges,
+      dailyTaskStartRows: daily.taskStartRows,
+      dailyTaskEndRows: daily.taskEndRows,
+      activeTab: 1,
+    });
   }
 
   // 日報が未登録なら、日報シートには触れず業務計画書だけを出力します。
