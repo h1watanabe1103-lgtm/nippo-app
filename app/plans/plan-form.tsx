@@ -554,7 +554,7 @@ export default function BusinessPlanForm({
           </section>
 
           <div className="no-print flex flex-wrap justify-end gap-3 pb-8">
-            <Link href="/" className="rounded-lg border bg-white px-4 py-2">キャンセル</Link>
+            <Link href={`/?userId=${form.userId}`} className="rounded-lg border bg-white px-4 py-2">キャンセル</Link>
             <button type="button" onClick={exportExcel} disabled={exporting || loadingCurrent}
               className="rounded-lg border bg-white px-4 py-2 disabled:opacity-50">
               {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
