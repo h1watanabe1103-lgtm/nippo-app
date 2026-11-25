@@ -523,6 +523,91 @@ function setWorkbookActiveTab(xml: string, activeTab: 0 | 1): string {
   return xml.replace(view[0], next);
 }
 
+
+/**
+ * Excelの列幅をピクセルで指定します。
+ * 標準フォント（最大数字幅7px）の場合、列幅 = (ピクセル - 5) / 7 です。
+ * 既存の列幅定義が複数列をまとめている場合は、対象列だけに分割します。
+ */
+function setColumnWidthPixels(xml: string, columnNumber: number, pixelWidth: number): string {
+  if (!Number.isInteger(columnNumber) || columnNumber < 1 || columnNumber > 16384) {
+    throw new Error("列番号が正しくありません。");
+  }
+  if (!Number.isFinite(pixelWidth) || pixelWidth < 1) {
+    throw new Error("列幅のピクセル数が正しくありません。");
+  }
+
+  const width = ((pixelWidth - 5) / 7).toFixed(10).replace(/0+$/, "").replace(/\\.$/, "");
+  const colsBlock = xml.match(/<cols\\b([^>]*)>([\\s\\S]*?)<\\/cols>/);
+  const columns = colsBlock
+    ? Array.from(colsBlock[2].matchAll(/<col\\b[^>]*\\/>/g)).map((match) => match[0])
+    : [];
+
+  const setAttribute = (tag: string, name: string, value: string): string => {
+    const attribute = new RegExp("\\\\b" + name + "=\"[^\"]*\"");
+    return attribute.test(tag)
+      ? tag.replace(attribute, name + "=\"" + value + "\"")
+      : tag.replace(/\\s*\\/>$/, " " + name + "=\"" + value + "\"/>");
+  };
+
+  const updatedColumns: Array<{ min: number; xml: string }> = [];
+  let found = false;
+
+  for (const column of columns) {
+    const min = Number(column.match(/\\bmin="(\\d+)"/)?.[1]);
+    const max = Number(column.match(/\\bmax="(\\d+)"/)?.[1]);
+    if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min) {
+      throw new Error("Excelテンプレートの列幅定義を読み取れません。");
+    }
+
+    if (columnNumber < min || columnNumber > max) {
+      updatedColumns.push({ min, xml: column });
+      continue;
+    }
+
+    if (found) throw new Error("Excelテンプレートで対象列の幅が重複して定義されています。");
+    found = true;
+
+    const makeColumn = (from: number, to: number, setTargetWidth: boolean): string => {
+      let tag = setAttribute(column, "min", String(from));
+      tag = setAttribute(tag, "max", String(to));
+      if (setTargetWidth) {
+        tag = setAttribute(tag, "width", width);
+        tag = setAttribute(tag, "customWidth", "1");
+      }
+      return tag;
+    };
+
+    if (min < columnNumber) {
+      updatedColumns.push({ min, xml: makeColumn(min, columnNumber - 1, false) });
+    }
+    updatedColumns.push({
+      min: columnNumber,
+      xml: makeColumn(columnNumber, columnNumber, true),
+    });
+    if (columnNumber < max) {
+      updatedColumns.push({ min: columnNumber + 1, xml: makeColumn(columnNumber + 1, max, false) });
+    }
+  }
+
+  if (!found) {
+    updatedColumns.push({
+      min: columnNumber,
+      xml: '<col min="' + columnNumber + '" max="' + columnNumber +
+        '" width="' + width + '" customWidth="1"/>',
+    });
+  }
+
+  updatedColumns.sort((a, b) => a.min - b.min);
+  const replacement = "<cols" + (colsBlock?.[1] ?? "") + ">" +
+    updatedColumns.map((column) => column.xml).join("") + "</cols>";
+
+  if (colsBlock) return xml.replace(colsBlock[0], replacement);
+  const sheetData = xml.match(/<sheetData\\b/);
+  if (!sheetData) throw new Error("Excelテンプレートのシートデータを読み取れません。");
+  return xml.slice(0, sheetData.index) + replacement + xml.slice(sheetData.index);
+}
+
 async function applyTemplate(
   sheetUpdates: Record<string, Record<string, CellValue>>,
   options?: {
@@ -538,6 +623,10 @@ async function applyTemplate(
   for (const [sheetFile, values] of Object.entries(sheetUpdates)) {
     updates.set(sheetFile, (xml) => {
       let result = xml;
+      if (sheetFile === "xl/worksheets/sheet2.xml") {
+        // 業務計画書のD列は指定どおり123ピクセルに固定します。
+        result = setColumnWidthPixels(result, 4, 123);
+      }
       if (sheetFile === "xl/worksheets/sheet1.xml") {
         result = updateDailyActivityMerges(result, options?.dailyActivityRanges ?? []);
         result = applyTaskNameUnderlines(result);
