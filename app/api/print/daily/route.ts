@@ -1,7 +1,8 @@
 import { getDb } from "@/lib/db";
 import { validateDailyReport } from "@/lib/report-calculations";
-import { createDailyReportExcel } from "@/lib/excel-print";
+import { createBusinessPlanExcel } from "@/lib/excel-print";
 import type { DailyReportInput } from "@/types/daily-report";
+import type { BusinessPlanInput, PlanTaskInput, PlanTimeBandId } from "@/types/business-plan";
 
 export const runtime = "nodejs";
 
@@ -32,6 +33,71 @@ function safeFilenamePart(value: string): string {
   return value.replace(/[<>:"|?*\/\\]/g, "").replace(/\s+/g, "");
 }
 
+function loadSavedBusinessPlan(
+  db: Awaited<ReturnType<typeof getDb>>,
+  userId: number,
+  targetDate: string
+): { plan: BusinessPlanInput; included: boolean } {
+  const plan: BusinessPlanInput = {
+    targetDate,
+    userId,
+    proposalCount: 0,
+    resultCheckCount: 0,
+    priorityResponse: "",
+    slots: { 1: [], 2: [], 3: [] },
+  };
+
+  const reportStatement = db.prepare(
+    "SELECT id, plan_status, proposal_count, result_check_count, priority_response " +
+    "FROM daily_reports WHERE user_id = ? AND target_date = ?"
+  );
+  let report: Record<string, unknown> | null = null;
+  try {
+    reportStatement.bind([userId, targetDate]);
+    if (reportStatement.step()) {
+      report = reportStatement.getAsObject() as Record<string, unknown>;
+    }
+  } finally {
+    reportStatement.free();
+  }
+
+  // 保存済みの業務計画がない場合も、空の業務計画書シートをブックに含めます。
+  if (!report || String(report.plan_status) !== "saved") {
+    return { plan, included: false };
+  }
+
+  plan.proposalCount = Number(report.proposal_count ?? 0);
+  plan.resultCheckCount = Number(report.result_check_count ?? 0);
+  plan.priorityResponse = String(report.priority_response ?? "");
+
+  const itemStatement = db.prepare(
+    "SELECT id, time_slot, category, task_name, estimated_minutes, deadline, remarks " +
+    "FROM plan_items WHERE daily_report_id = ? ORDER BY time_slot, sort_order, id"
+  );
+  try {
+    itemStatement.bind([Number(report.id)]);
+    while (itemStatement.step()) {
+      const item = itemStatement.getAsObject() as Record<string, unknown>;
+      const bandId = Number(item.time_slot) as PlanTimeBandId;
+      if (bandId !== 1 && bandId !== 2 && bandId !== 3) continue;
+
+      const task: PlanTaskInput = {
+        id: String(item.id),
+        category: String(item.category ?? "") as PlanTaskInput["category"],
+        taskName: String(item.task_name ?? ""),
+        estimatedMinutes: Number(item.estimated_minutes ?? 0),
+        deadline: String(item.deadline ?? ""),
+        remarks: String(item.remarks ?? ""),
+      };
+      plan.slots[bandId].push(task);
+    }
+  } finally {
+    itemStatement.free();
+  }
+
+  return { plan, included: true };
+}
+
 export async function POST(request: Request) {
   let body: unknown;
   try {
@@ -60,7 +126,10 @@ export async function POST(request: Request) {
     }
     if (!userName) return Response.json({ error: "選択された社員が見つかりません。" }, { status: 404 });
 
-    const file = await createDailyReportExcel(body, userName);
+    const savedPlan = loadSavedBusinessPlan(db, body.userId, body.targetDate);
+    // 日報画面からも、同じ社員・同じ日付の保存済み業務計画を同じブックへ反映します。
+    // 業務計画が未保存の場合も、原紙どおり2シート構成で空の業務計画書を含めます。
+    const file = await createBusinessPlanExcel(savedPlan.plan, userName, body, 0);
     const dateCode = body.targetDate.slice(5).replace("-", "");
     const filename = `${dateCode}日報${safeFilenamePart(userName)}.xlsx`;
     return new Response(new Uint8Array(file), {
@@ -68,6 +137,7 @@ export async function POST(request: Request) {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
         "Cache-Control": "no-store",
+        "X-Business-Plan-Included": savedPlan.included ? "true" : "false",
       },
     });
   } catch (error) {
