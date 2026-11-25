@@ -66,10 +66,12 @@ export default function DailyReportForm({
   users,
   initialDate,
   initialUserId,
+  copyFrom,
 }: {
   users: UserOption[];
   initialDate?: string;
   initialUserId?: number;
+  copyFrom?: string;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<DailyReportInput>(() => ({
@@ -87,14 +89,15 @@ export default function DailyReportForm({
   );
   const [hasExistingReport, setHasExistingReport] = useState(false);
 
-  // 日付・社員の変更を監視し、保存済みの日報をAPIから読み込みます。
+  // 編集時は選択日、複製時は複製元の日付から保存済みの日報を読み込みます。
+  const lookupDate = copyFrom ?? form.targetDate;
   useEffect(() => {
-    if (!form.targetDate || form.userId <= 0) return;
+    if (!lookupDate || form.userId <= 0) return;
 
     const controller = new AbortController();
     let active = true;
     const params = new URLSearchParams({
-      targetDate: form.targetDate,
+      targetDate: lookupDate,
       userId: String(form.userId),
     });
 
@@ -118,9 +121,8 @@ export default function DailyReportForm({
         const report = result.report;
         if (report) {
           setForm((current) => {
-            if (current.targetDate !== form.targetDate || current.userId !== form.userId) {
-              return current;
-            }
+            if (current.userId !== form.userId) return current;
+            if (!copyFrom && current.targetDate !== lookupDate) return current;
             return {
               ...current,
               reflection: report.reflection,
@@ -128,7 +130,7 @@ export default function DailyReportForm({
               items: report.items.length > 0 ? report.items : [newRow()],
             };
           });
-          setHasExistingReport(true);
+          setHasExistingReport(!copyFrom);
         } else {
           setHasExistingReport(false);
         }
@@ -145,7 +147,7 @@ export default function DailyReportForm({
       active = false;
       controller.abort();
     };
-  }, [form.targetDate, form.userId]);
+  }, [lookupDate, form.userId, copyFrom]);
 
   const summary = useMemo(
     () => calculateSummary(form.items, form.lateEarlyOutMinutes),
@@ -170,16 +172,19 @@ export default function DailyReportForm({
   }
 
   function changeTargetDate(targetDate: string) {
-    setLoadingExisting(Boolean(targetDate && form.userId > 0));
+    setLoadingExisting(Boolean(!copyFrom && targetDate && form.userId > 0));
     setHasExistingReport(false);
     setErrors([]);
-    setForm((current) => ({
-      ...current,
-      targetDate,
-      reflection: "",
-      lateEarlyOutMinutes: 0,
-      items: [newRow()],
-    }));
+    setForm((current) => copyFrom
+      ? { ...current, targetDate }
+      : {
+          ...current,
+          targetDate,
+          reflection: "",
+          lateEarlyOutMinutes: 0,
+          items: [newRow()],
+        }
+    );
   }
 
   function changeUserId(userId: number) {
@@ -238,14 +243,14 @@ export default function DailyReportForm({
       const response = await fetch("/api/reports", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, createOnly: Boolean(copyFrom) }),
       });
       const result = await response.json() as { error?: string; errors?: string[] };
       if (!response.ok) {
         setErrors(result.errors ?? [result.error ?? "日報を保存できませんでした。"]);
         return;
       }
-      router.push("/");
+      router.push(`/?userId=${form.userId}`);
       router.refresh();
     } catch {
       setErrors(["サーバーに接続できませんでした。"]);
@@ -258,7 +263,7 @@ export default function DailyReportForm({
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
       <div className="mx-auto max-w-5xl">
         <div className="no-print mb-4 flex items-center justify-between gap-4">
-          <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
+          <Link href={`/?userId=${form.userId}`} className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
           <button type="button" onClick={exportExcel} disabled={exporting || loadingExisting}
             className="rounded-lg border bg-white px-4 py-2 text-sm disabled:opacity-50">
             {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
@@ -269,9 +274,11 @@ export default function DailyReportForm({
         <div className="no-print mb-6 rounded-lg border bg-white px-4 py-3 text-sm" aria-live="polite">
           {loadingExisting
             ? "指定した日付・社員の日報を確認しています..."
-            : hasExistingReport
-              ? "登録済みの日報を読み込みました。内容を編集して保存すると、既存の日報が更新されます。"
-              : "この日付・社員の日報は未登録です。新しい日報として保存できます。"}
+            : copyFrom
+              ? `${copyFrom}の日報を複製しました。新しい作成日を選んで保存してください。既存の日報がある日付には上書きせず、保存を拒否します。`
+              : hasExistingReport
+                ? "登録済みの日報を読み込みました。内容を編集して保存すると、既存の日報が更新されます。"
+                : "この日付・社員の日報は未登録です。新しい日報として保存できます。"}
         </div>
 
         {errors.length > 0 && (
@@ -405,7 +412,7 @@ export default function DailyReportForm({
             </section>
 
             <div className="flex justify-end gap-3">
-              <Link href="/" className="rounded border bg-white px-4 py-2">キャンセル</Link>
+              <Link href={`/?userId=${form.userId}`} className="rounded border bg-white px-4 py-2">キャンセル</Link>
               <button type="submit" disabled={saving || loadingExisting}
                 className="rounded bg-slate-900 px-5 py-2 text-white disabled:opacity-50">
                 {saving ? "保存中..." : hasExistingReport ? "日報を更新する" : "日報を保存する"}
