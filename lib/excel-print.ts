@@ -663,11 +663,23 @@ function setPlanPrintToOneA4Page(xml: string): string {
     if (margins) {
       xml = xml.replace(margins[0], margins[0] + setup);
     } else {
-      const sheetDataEnd = xml.indexOf("</sheetData>");
-      if (sheetDataEnd < 0) {
+      // pageMarginsがない場合は、pageSetupより後に並ぶ要素の直前へ挿入します。
+      // worksheet XMLの要素順序を保つため、sheetData直後には挿入しません。
+      const laterElements = [
+        "<headerFooter",
+        "<rowBreaks",
+        "<colBreaks",
+        "<customProperties",
+        "<extLst",
+        "</worksheet>",
+      ];
+      const positions = laterElements
+        .map((element) => xml.indexOf(element))
+        .filter((position) => position >= 0);
+      if (positions.length === 0) {
         throw new Error("業務計画書シートの印刷設定を挿入できません。");
       }
-      const position = sheetDataEnd + "</sheetData>".length;
+      const position = Math.min(...positions);
       xml = xml.slice(0, position) + setup + xml.slice(position);
     }
   }
