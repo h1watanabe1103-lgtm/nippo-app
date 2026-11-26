@@ -201,7 +201,8 @@ interface DailyActivityRange {
   endRow: number;
 }
 
-function templateRowForMinute(minute: number): number | null {
+/** 日報原紙の時刻（分）を対応するExcel行へ変換します。 */
+export function templateRowForMinute(minute: number): number | null {
   if (minute < 8 * 60 || minute >= 24 * 60) return null;
   if (minute < 18 * 60) return 9 + Math.floor((minute - 8 * 60) / 30);
   return 29 + Math.floor((minute - 18 * 60) / 60);
