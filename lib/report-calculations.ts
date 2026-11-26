@@ -6,11 +6,15 @@ import {
 } from "@/types/daily-report";
 
 const MIN_WORK_TIME = 8 * 60;
-const MAX_WORK_TIME = 24 * 60;
+const MAX_WORK_TIME = 20 * 60;
 // 通常勤務時間は暫定で9:00〜17:30。実際の社内ルールに合わせて変更します。
 const NORMAL_START_TIME = 9 * 60;
 const NORMAL_END_TIME = 17 * 60 + 30;
 
+/**
+ * HH:mm形式の時刻を、0時からの経過分に変換します。
+ * 24:00は日付の終端として許可します。
+ */
 export function timeToMinutes(time: string): number | null {
   const match = /^(\d{2}):(\d{2})$/.exec(time);
   if (!match) return null;
@@ -19,6 +23,18 @@ export function timeToMinutes(time: string): number | null {
   if (minutes > 59 || hours > 24) return null;
   if (hours === 24) return minutes === 0 ? 24 * 60 : null;
   return hours * 60 + minutes;
+}
+
+/**
+ * 8:00を0行目として、15分ごとの行番号に変換します。
+ * 8:00〜20:00を対象とし、20:00は最終境界（48）として扱います。
+ * 書式・範囲・15分単位のいずれかが不正な場合はnullを返します。
+ */
+export function timeToRow(time: string): number | null {
+  const minutes = timeToMinutes(time);
+  if (minutes === null || minutes < MIN_WORK_TIME || minutes > MAX_WORK_TIME) return null;
+  if (minutes % 15 !== 0) return null;
+  return (minutes - MIN_WORK_TIME) / 15;
 }
 
 export function formatMinutes(totalMinutes: number): string {
@@ -42,7 +58,7 @@ export function calculateSummary(items: WorkRow[], lateEarlyOutMinutes: number):
     (sum, row) => sum + overlapMinutes(row.start, row.end, MIN_WORK_TIME, NORMAL_START_TIME), 0
   );
   const overtimeMinutes = rows.reduce(
-    (sum, row) => sum + overlapMinutes(row.start, row.end, NORMAL_END_TIME, MAX_WORK_TIME), 0
+    (sum, row) => sum + overlapMinutes(row.start, row.end, NORMAL_END_TIME, 24 * 60), 0
   );
 
   const firstStart = rows.length ? Math.min(...rows.map((row) => row.start)) : 0;
@@ -96,7 +112,7 @@ export function validateDailyReport(input: DailyReportInput): string[] {
     }
     if (start < MIN_WORK_TIME || start >= MAX_WORK_TIME ||
         end <= MIN_WORK_TIME || end > MAX_WORK_TIME) {
-      errors.push(`${row}行目：時刻は8:00〜24:00の範囲で入力してください（24:00は終了時刻のみ指定できます）。`);
+      errors.push(`${row}行目：時刻は8:00〜20:00の範囲で入力してください（20:00は終了時刻のみ指定できます）。`);
     }
     if (start % 15 !== 0 || end % 15 !== 0) errors.push(`${row}行目：時刻は15分単位で入力してください。`);
     if (start >= end) errors.push(`${row}行目：開始時刻は終了時刻より前にしてください。`);
