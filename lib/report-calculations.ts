@@ -104,10 +104,13 @@ export function validateDailyReport(input: DailyReportInput): string[] {
     if (start < end) checked.push({ index, start, end });
   });
 
-  checked.sort((a, b) => a.start - b.start);
-  for (let i = 1; i < checked.length; i += 1) {
-    if (checked[i].start < checked[i - 1].end) {
-      errors.push(`${checked[i - 1].index + 1}行目と${checked[i].index + 1}行目の作業時間が重なっています。`);
+  checked.sort((a, b) => a.start - b.start || a.index - b.index);
+  // 開始順に並べたすべての組み合わせを確認します。
+  // 直前の1件だけと比較すると、長い作業の内側に入った作業の重複を見逃すためです。
+  for (let i = 0; i < checked.length; i += 1) {
+    for (let j = i + 1; j < checked.length; j += 1) {
+      if (checked[j].start >= checked[i].end) break;
+      errors.push(`${checked[i].index + 1}行目と${checked[j].index + 1}行目の作業時間が重なっています。`);
     }
   }
   return errors;
