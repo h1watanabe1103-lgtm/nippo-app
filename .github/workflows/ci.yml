@@ -1,6 +1,9 @@
 name: CI
 
 on:
+  push:
+    branches:
+      - fix/excel-template-print-export
   pull_request:
     branches:
       - main
@@ -21,8 +24,12 @@ jobs:
           node-version: 22
           cache: npm
 
+      # package-lock.jsonのVitest同期が完了したら npm ci に戻します。
       - name: Install dependencies
-        run: npm ci
+        run: npm install --no-audit --no-fund
+
+      - name: Run Vitest unit tests
+        run: npm run test:run
 
       - name: Run ESLint
         run: npm run lint
