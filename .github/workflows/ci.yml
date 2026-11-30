@@ -27,6 +27,9 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
+      - name: Verify database refresh across server modules
+        run: node scripts/verify-db-refresh.cjs
+
       - name: Generate and verify Excel output
         run: node scripts/verify-excel-print.cjs
 
