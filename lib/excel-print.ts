@@ -600,11 +600,15 @@ function addWatanabeTextStyles(
       "/>";
 
     const selfClosing = style.endsWith("/>");
-    const updatedStyle = selfClosing
-      ? "<xf" + attributes + ">" + alignmentTag + "</xf>"
-      : "<xf" + attributes + ">" +
-        (existingAlignment ? style.replace(existingAlignment[0], alignmentTag).slice(opening[0].length)
-          : style.slice(opening[0].length).replace("</xf>", alignmentTag + "</xf>"));
+    const innerContent = selfClosing ? "" : style.slice(opening[0].length);
+    const innerWithoutOldAlignment = existingAlignment
+      ? innerContent.replace(existingAlignment[0], "")
+      : innerContent;
+    const updatedStyle = "<xf" + attributes + ">" +
+      (selfClosing
+        ? alignmentTag
+        : innerWithoutOldAlignment.replace(/<\/xf>\s*$/, "") + alignmentTag) +
+      "</xf>";
     const styleId = styleCount + addedStyles.length;
     addedStyles.push(updatedStyle);
     styleCache.set(key, styleId);
