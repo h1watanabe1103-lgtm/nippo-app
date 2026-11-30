@@ -567,7 +567,7 @@ function addWatanabeTextStyles(
     const cached = styleCache.get(key);
     if (cached !== undefined) return cached;
 
-    let style = originalStyles[baseStyleId];
+    const style = originalStyles[baseStyleId];
     const opening = style.match(/^<xf([^>]*)>/);
     if (!opening) throw new Error("セル書式の開始タグを読み取れません。");
     let attributes = opening[1].replace(/\/\s*$/, "");
