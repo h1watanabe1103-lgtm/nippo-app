@@ -604,10 +604,14 @@ function addWatanabeTextStyles(
     const innerWithoutOldAlignment = existingAlignment
       ? innerContent.replace(existingAlignment[0], "")
       : innerContent;
+    const contentWithoutClosingTag = innerWithoutOldAlignment.replace(/<\/xf>\s*$/, "");
+    const protectionPosition = contentWithoutClosingTag.indexOf("<protection");
+    const orderedInnerContent = protectionPosition >= 0
+      ? contentWithoutClosingTag.slice(0, protectionPosition) + alignmentTag +
+        contentWithoutClosingTag.slice(protectionPosition)
+      : contentWithoutClosingTag + alignmentTag;
     const updatedStyle = "<xf" + attributes + ">" +
-      (selfClosing
-        ? alignmentTag
-        : innerWithoutOldAlignment.replace(/<\/xf>\s*$/, "") + alignmentTag) +
+      (selfClosing ? alignmentTag : orderedInnerContent) +
       "</xf>";
     const styleId = styleCount + addedStyles.length;
     addedStyles.push(updatedStyle);
