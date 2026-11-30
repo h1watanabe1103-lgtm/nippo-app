@@ -540,26 +540,12 @@ function addWatanabeTextStyles(
       return baseFontId;
     }
 
-    // Excelはフォントをptで保持するため、9ptへ統一します。
-    // 既存の下線や書体などは維持し、サイズだけを調整したフォントを作成します。
     let underlined = baseFont;
     const selfClosingSize = underlined.match(/<sz\b[^>]*\/>/);
     if (selfClosingSize) {
-      const smallerSize = setTagAttribute(selfClosingSize[0], "val", "9");
-      underlined = underlined.replace(
-        selfClosingSize[0],
-        smallerSize + (/<u(?:\s|\/|>)/.test(underlined) ? "" : "<u/>")
-      );
+      underlined = underlined.replace(selfClosingSize[0], selfClosingSize[0] + "<u/>");
     } else if (/<\/sz>/.test(underlined)) {
-      const openingSize = underlined.match(/<sz\b[^>]*>/);
-      if (!openingSize) throw new Error("作業名セルのフォントサイズ要素を読み取れません。");
-      underlined = underlined.replace(
-        openingSize[0],
-        setTagAttribute(openingSize[0], "val", "9")
-      );
-      if (!/<u(?:\s|\/|>)/.test(underlined)) {
-        underlined = underlined.replace("</sz>", "</sz><u/>");
-      }
+      underlined = underlined.replace("</sz>", "</sz><u/>");
     } else {
       throw new Error("作業名セルのフォントサイズ要素を読み取れません。");
     }
@@ -599,13 +585,15 @@ function addWatanabeTextStyles(
     time: fontCount + addedFontDefinitions.length + 3,
     category: fontCount + addedFontDefinitions.length + 4,
     name: fontCount + addedFontDefinitions.length + 5,
+    dailyColumnHeader: fontCount + addedFontDefinitions.length + 6,
   };
   const newFonts = [
-    makeFont("18", "ＭＳ Ｐゴシック"),
+    makeFont("20", "ＭＳ Ｐゴシック"),
+    makeFont("12", "ＭＳ Ｐゴシック"),
+    makeFont("8", "ＭＳ Ｐゴシック"),
+    makeFont("8", "メイリオ"),
     makeFont("9", "ＭＳ Ｐゴシック"),
-    makeFont("9", "ＭＳ Ｐゴシック"),
-    makeFont("9", "メイリオ"),
-    makeFont("9", "ＭＳ Ｐゴシック"),
+    makeFont("11", "ＭＳ Ｐゴシック"),
     makeFont("9", "ＭＳ Ｐゴシック"),
   ];
   const allNewFonts = [...addedFontDefinitions, ...newFonts];
@@ -730,7 +718,7 @@ function addWatanabeTextStyles(
       return { fontId: fontIds.category, alignment: centered };
     }
     if (row === 8) {
-      return { fontId: fontIds.header, alignment: column === 1 ? centeredWrapped : centered };
+      return { fontId: fontIds.dailyColumnHeader, alignment: column === 1 ? centeredWrapped : centered };
     }
     if (row >= 9 && row <= 35) {
       if (column === 1) return { fontId: fontIds.time, alignment: { horizontal: "right", vertical: "center" } };
