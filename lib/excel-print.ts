@@ -196,6 +196,47 @@ function updateZipEntries(
   return Buffer.concat([...localParts, centralDirectory, endRecord]);
 }
 
+
+function readZipEntryText(zip: Buffer, wantedName: string): string {
+  const eocdOffset = findEocd(zip);
+  const totalEntries = zip.readUInt16LE(eocdOffset + 10);
+  let centralOffset = zip.readUInt32LE(eocdOffset + 16);
+
+  for (let index = 0; index < totalEntries; index += 1) {
+    if (zip.readUInt32LE(centralOffset) !== CENTRAL) {
+      throw new Error("ExcelテンプレートのZIP目録が壊れています。");
+    }
+    const nameLength = zip.readUInt16LE(centralOffset + 28);
+    const extraLength = zip.readUInt16LE(centralOffset + 30);
+    const commentLength = zip.readUInt16LE(centralOffset + 32);
+    const centralLength = 46 + nameLength + extraLength + commentLength;
+    const name = zip.subarray(centralOffset + 46, centralOffset + 46 + nameLength).toString("utf8");
+
+    if (name === wantedName) {
+      const method = zip.readUInt16LE(centralOffset + 10);
+      const compressedSize = zip.readUInt32LE(centralOffset + 20);
+      const uncompressedSize = zip.readUInt32LE(centralOffset + 24);
+      const localOffset = zip.readUInt32LE(centralOffset + 42);
+      if (zip.readUInt32LE(localOffset) !== LOCAL) {
+        throw new Error("ZIP内の " + wantedName + " を読み取れません。");
+      }
+      const localNameLength = zip.readUInt16LE(localOffset + 26);
+      const localExtraLength = zip.readUInt16LE(localOffset + 28);
+      const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
+      const compressed = zip.subarray(dataOffset, dataOffset + compressedSize);
+      const raw = method === 8 ? inflateRawSync(compressed)
+        : method === 0 ? Buffer.from(compressed)
+        : (() => { throw new Error("未対応の圧縮方式です: " + method); })();
+      if (raw.length !== uncompressedSize) {
+        throw new Error("Excelテンプレートの " + wantedName + " の展開サイズが一致しません。");
+      }
+      return raw.toString("utf8");
+    }
+    centralOffset += centralLength;
+  }
+  throw new Error("Excelテンプレートに " + wantedName + " がありません。");
+}
+
 interface DailyActivityRange {
   startRow: number;
   endRow: number;
@@ -263,25 +304,16 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
   return xml.replace(mergeBlock[0], replacement);
 }
 
-function addReflectionCellStyle(xml: string): string {
-  const cellXfs = xml.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
-  if (!cellXfs) throw new Error("Excelテンプレートのセル書式を読み取れません。");
-  const count = Number(cellXfs[1]);
-  if (count !== 171) {
-    throw new Error("Excelテンプレートのセル書式数が想定と異なります: " + count);
-  }
-  const style = '<xf numFmtId="0" fontId="0" fillId="0" borderId="3" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1" indent="1"/></xf>';
-  return xml.replace(cellXfs[0], '<cellXfs count="172">' + cellXfs[2] + style + '</cellXfs>');
-}
-
-function addTaskRowBoundaryBorderStyles(xml: string): string {
+function addTaskRowBoundaryBorderStyles(xml: string): { xml: string; baseStyleCount: number } {
   const bordersBlock = xml.match(/<borders\b([^>]*)>([\s\S]*?)<\/borders>/);
   const xfsBlock = xml.match(/<cellXfs\b([^>]*)>([\s\S]*?)<\/cellXfs>/);
   if (!bordersBlock || !xfsBlock) throw new Error("Excelテンプレートの罫線・セル書式を読み取れません。");
 
   const borderCount = Number(bordersBlock[1].match(/\bcount="(\d+)"/)?.[1] ?? "0");
   const styleCount = Number(xfsBlock[1].match(/\bcount="(\d+)"/)?.[1] ?? "0");
-  if (styleCount !== 174) throw new Error("Excelテンプレートのセル書式数が想定と異なります: " + styleCount);
+  if (borderCount < 1 || styleCount < 1) {
+    throw new Error("Excelテンプレートの罫線・セル書式数を読み取れません。");
+  }
 
   const originalBorders = Array.from(bordersBlock[2].matchAll(/<border\b[\s\S]*?<\/border>/g))
     .map((match) => match[0]);
@@ -291,32 +323,49 @@ function addTaskRowBoundaryBorderStyles(xml: string): string {
     throw new Error("Excelテンプレートの罫線・セル書式の定義数が一致しません。");
   }
 
-  const thinEdge = (border: string, edge: "top" | "bottom"): string => {
-    const edgeElement = new RegExp("<" + edge + "\\b[^>]*>[\\s\\S]*?<\\/" + edge + ">|<" + edge + "\\b[^>]*/>");
-    const line = '<' + edge + ' style="thin"><color indexed="64"/></' + edge + '>';
-    if (edgeElement.test(border)) return border.replace(edgeElement, line);
+  const protectedLineStyles = new Set([
+    "medium", "thick", "double", "mediumDashed", "mediumDashDot",
+    "mediumDashDotDot", "slantDashDot",
+  ]);
+
+  const withHairline = (border: string, edge: "top" | "bottom"): string => {
+    const edgeRegex = new RegExp(
+      "<" + edge + "\\b[^>]*(?:>[\\s\\S]*?<\\/" + edge + ">|\\/>)"
+    );
+    const existing = border.match(edgeRegex);
+    const line = '<' + edge + ' style="hair"><color rgb="FF000000"/></' + edge + '>';
+
+    if (existing) {
+      const existingStyle = existing[0].match(/\bstyle="([^"]+)"/)?.[1];
+      // 外枠などの中太線・二重線はテンプレートの基本罫線として残します。
+      if (existingStyle && protectedLineStyles.has(existingStyle)) return border;
+      return border.replace(existing[0], line);
+    }
 
     if (edge === "top") {
-      const right = border.match(/<right\b[^>]*>[\s\S]*?<\/right>|<right\b[^>]*\/>/);
+      const right = border.match(/<right\b[^>]*?(?:\/>|>[\s\S]*?<\/right>)/);
       if (right) return border.replace(right[0], right[0] + line);
-      const bottom = border.match(/<bottom\b[^>]*>[\s\S]*?<\/bottom>|<bottom\b[^>]*\/>/);
+      const bottom = border.match(/<bottom\b[^>]*?(?:\/>|>[\s\S]*?<\/bottom>)/);
       if (bottom) return border.replace(bottom[0], line + bottom[0]);
+      const diagonal = border.match(/<diagonal\b[^>]*?(?:\/>|>[\s\S]*?<\/diagonal>)/);
+      if (diagonal) return border.replace(diagonal[0], line + diagonal[0]);
       return border.replace("</border>", line + "</border>");
     }
 
-    const diagonal = border.match(/<diagonal\b[^>]*>[\s\S]*?<\/diagonal>|<diagonal\b[^>]*\/>/);
+    const diagonal = border.match(/<diagonal\b[^>]*?(?:\/>|>[\s\S]*?<\/diagonal>)/);
     if (diagonal) return border.replace(diagonal[0], line + diagonal[0]);
     return border.replace("</border>", line + "</border>");
   };
 
-  // 原紙の罫線を残したまま、上辺・下辺・上下両方の細線を持つ書式を用意します。
-  const bottomBorders = originalBorders.map((border) => thinEdge(border, "bottom"));
-  const topBorders = originalBorders.map((border) => thinEdge(border, "top"));
+  // Watanabe reference uses black hairline task separators. Every other border
+  // side is copied from the template; only the targeted top/bottom edge changes.
+  const bottomBorders = originalBorders.map((border) => withHairline(border, "bottom"));
+  const topBorders = originalBorders.map((border) => withHairline(border, "top"));
   const topBottomBorders = originalBorders.map((border) =>
-    thinEdge(thinEdge(border, "top"), "bottom")
+    withHairline(withHairline(border, "top"), "bottom")
   );
   const allBorders = [...originalBorders, ...bottomBorders, ...topBorders, ...topBottomBorders];
-  const updatedBorders = '<borders' +
+  const updatedBorders = "<borders" +
     bordersBlock[1].replace(/\bcount="\d+"/, 'count="' + allBorders.length + '"') +
     ">" + allBorders.join("") + "</borders>";
 
@@ -344,18 +393,25 @@ function addTaskRowBoundaryBorderStyles(xml: string): string {
   }
 
   const addedStyles = [...bottomStyles, ...topStyles, ...topBottomStyles];
-  const updatedXfs = '<cellXfs' +
+  const updatedXfs = "<cellXfs" +
     xfsBlock[1].replace(/\bcount="\d+"/, 'count="' + (styleCount + addedStyles.length) + '"') +
     ">" + xfsBlock[2] + addedStyles.join("") + "</cellXfs>";
 
-  return xml.replace(bordersBlock[0], updatedBorders).replace(xfsBlock[0], updatedXfs);
+  return {
+    xml: xml.replace(bordersBlock[0], updatedBorders).replace(xfsBlock[0], updatedXfs),
+    baseStyleCount: styleCount,
+  };
 }
 
-function applyTaskRowBoundaryBorders(xml: string, startRows: number[], endRows: number[]): string {
+function applyTaskRowBoundaryBorders(
+  xml: string,
+  startRows: number[],
+  endRows: number[],
+  baseStyleCount: number
+): string {
   const topRows = new Set(startRows);
   const bottomRows = new Set(endRows);
   if (topRows.size === 0 && bottomRows.size === 0) return xml;
-  const baseStyleCount = 174;
 
   // C:T（作業分類～問題点と対策）のみ。U:ABの所感欄には線を伸ばしません。
   return xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (cell) => {
@@ -372,6 +428,9 @@ function applyTaskRowBoundaryBorders(xml: string, startRows: number[], endRows: 
     if (!hasTop && !hasBottom) return cell;
 
     const oldStyle = Number(cell.match(/\bs="(\d+)"/)?.[1] ?? "0");
+    if (oldStyle >= baseStyleCount) {
+      throw new Error("作業区切り線の元セル書式が範囲外です: " + oldStyle);
+    }
     const offset = hasTop && hasBottom
       ? baseStyleCount * 3
       : hasTop
@@ -383,127 +442,345 @@ function applyTaskRowBoundaryBorders(xml: string, startRows: number[], endRows: 
   });
 }
 
-function addDailyReportStyles(xml: string): string {
-  return addTaskRowBoundaryBorderStyles(addTaskUnderlineStyles(addReflectionCellStyle(xml)));
+interface ExcelTextStylePlan {
+  xml: string;
+  dailyStyles: Record<string, number>;
+  planStyles: Record<string, number>;
+  taskNameStyles: Record<string, number>;
+  baseStyleCount: number;
 }
 
-function addTaskUnderlineStyles(xml: string): string {
-  // 原紙のfontsタグにはx14ac:knownFontsなどの属性があるため、
-  // count属性だけでなく、開始タグ全体を読み取って既存属性を保持します。
-  const fontsBlock = xml.match(/<fonts\b([^>]*)>([\s\S]*?)<\/fonts>/);
-  const xfsBlock = xml.match(/<cellXfs\b([^>]*)>([\s\S]*?)<\/cellXfs>/);
-  const fontCountMatch = fontsBlock?.[1].match(/\bcount="(\d+)"/);
-  const xfCountMatch = xfsBlock?.[1].match(/\bcount="(\d+)"/);
-  if (!fontsBlock || !xfsBlock || !fontCountMatch || !xfCountMatch) {
-    throw new Error("Excelテンプレートのフォント・セル書式を読み取れません。");
-  }
-
-  const fontCount = Number(fontCountMatch[1]);
-  const xfCount = Number(xfCountMatch[1]);
-  if (fontCount !== 8 || xfCount !== 172) {
-    throw new Error("Excelテンプレートの書式数が想定と異なります。");
-  }
-
-  const originalFonts = Array.from(fontsBlock[2].matchAll(/<font\b[\s\S]*?<\/font>/g))
-    .map((match) => match[0]);
-  if (originalFonts.length !== fontCount) {
-    throw new Error("Excelテンプレートのフォント定義数が一致しません。");
-  }
-
-  const makeUnderlineFont = (fontId: number) => {
-    const base = originalFonts[fontId];
-    if (!base) throw new Error("下線用フォントの元定義がありません。");
-    if (/<u(?:\s|\/|>)/.test(base)) return base;
-    // SpreadsheetMLの要素順に合わせ、下線をサイズ要素の直後へ挿入します。
-    return base.replace("</sz>", "</sz><u/>");
-  };
-
-  // 作業名セルの元の文字サイズ・書体を維持し、下線だけを追加します。
-  const underlinedFonts = [makeUnderlineFont(3), makeUnderlineFont(0)];
-  const updatedFontsAttributes = fontsBlock[1].replace(/\bcount="\d+"/, 'count="10"');
-  const updatedFonts = "<fonts" + updatedFontsAttributes + ">" +
-    fontsBlock[2] + underlinedFonts.join("") + "</fonts>";
-
-  const originalStyles = Array.from(xfsBlock[2].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g))
-    .map((match) => match[0]);
-  if (originalStyles.length !== xfCount) {
-    throw new Error("Excelテンプレートのセル書式定義数が一致しません。");
-  }
-
-  const makeUnderlineStyle = (baseStyleId: number, fontId: number) => {
-    const base = originalStyles[baseStyleId];
-    if (!base) throw new Error("下線用セル書式の元定義がありません。");
-
-    let style = /\bfontId="\d+"/.test(base)
-      ? base.replace(/\bfontId="\d+"/, 'fontId="' + fontId + '"')
-      : base.replace("<xf", '<xf fontId="' + fontId + '"');
-
-    // 下線は維持し、業務名セルだけを明示的に左揃えにします。
-    const alignmentSelfClosing = style.match(/<alignment\b[^>]*\/>/);
-    if (alignmentSelfClosing) {
-      const nextAlignment = /\bhorizontal="[^"]*"/.test(alignmentSelfClosing[0])
-        ? alignmentSelfClosing[0].replace(/\bhorizontal="[^"]*"/, 'horizontal="left"')
-        : alignmentSelfClosing[0].replace("/>", ' horizontal="left"/>');
-      style = style.replace(alignmentSelfClosing[0], nextAlignment);
-    } else {
-      const alignmentOpen = style.match(/<alignment\b[^>]*>/);
-      if (alignmentOpen) {
-        const nextAlignment = /\bhorizontal="[^"]*"/.test(alignmentOpen[0])
-          ? alignmentOpen[0].replace(/\bhorizontal="[^"]*"/, 'horizontal="left"')
-          : alignmentOpen[0].replace(">", ' horizontal="left">');
-        style = style.replace(alignmentOpen[0], nextAlignment);
-      } else if (style.endsWith("/>")) {
-        const xfOpening = style.match(/^<xf([^>]*)\/>$/);
-        if (!xfOpening) throw new Error("業務名セルの書式を左揃えに変更できません。");
-        const attributes = /\bapplyAlignment="[^"]*"/.test(xfOpening[1])
-          ? xfOpening[1].replace(/\bapplyAlignment="[^"]*"/, 'applyAlignment="1"')
-          : xfOpening[1] + ' applyAlignment="1"';
-        style = "<xf" + attributes + '><alignment horizontal="left"/></xf>';
-      } else {
-        const xfOpening = style.match(/^<xf([^>]*)>/);
-        if (!xfOpening) throw new Error("業務名セルの書式を左揃えに変更できません。");
-        const attributes = /\bapplyAlignment="[^"]*"/.test(xfOpening[1])
-          ? xfOpening[1].replace(/\bapplyAlignment="[^"]*"/, 'applyAlignment="1"')
-          : xfOpening[1] + ' applyAlignment="1"';
-        style = "<xf" + attributes + ">" +
-          style.slice(xfOpening[0].length).replace("</xf>", '<alignment horizontal="left"/></xf>');
-      }
-    }
-
-    if (!/horizontal="left"/.test(style)) {
-      throw new Error("業務名セルの左揃え設定に失敗しました。");
-    }
-    return style;
-  };
-
-  const underlineStyles = [
-    makeUnderlineStyle(3, 8),
-    makeUnderlineStyle(165, 9),
-  ];
-  const updatedXfsAttributes = xfsBlock[1].replace(/\bcount="\d+"/, 'count="174"');
-  const updatedXfs = "<cellXfs" + updatedXfsAttributes + ">" +
-    xfsBlock[2] + underlineStyles.join("") + "</cellXfs>";
-
-  return xml.replace(fontsBlock[0], updatedFonts).replace(xfsBlock[0], updatedXfs);
+interface TextAlignment {
+  horizontal?: "left" | "center" | "right";
+  vertical?: "top" | "center" | "bottom";
+  wrapText?: "0" | "1";
+  indent?: "0" | "1" | "2";
 }
 
-function applyTaskNameUnderlines(xml: string): string {
-  const styleByAddress: Record<string, number> = {
-    G39: 172, G41: 172,
-    O39: 172, O41: 172,
-    W39: 173, W41: 173,
-  };
+function applyCellStyleAssignments(xml: string, assignments: Record<string, number>): string {
   return xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (cell) => {
     const address = cell.match(/\br="([A-Z]+\d+)"/)?.[1];
-    const style = address ? styleByAddress[address] : undefined;
+    const style = address ? assignments[address] : undefined;
     if (style === undefined) return cell;
-    if (/\bs="\d+"/.test(cell)) {
-      return cell.replace(/\bs="\d+"/, 's="' + style + '"');
-    }
+    if (/\bs="\d+"/.test(cell)) return cell.replace(/\bs="\d+"/, 's="' + style + '"');
     return cell.replace(/^<c\b/, '<c s="' + style + '"');
   });
 }
 
+function addWatanabeTextStyles(
+  xml: string,
+  dailySheetXml: string,
+  planSheetXml: string
+): {
+  xml: string;
+  dailyStyles: Record<string, number>;
+  planStyles: Record<string, number>;
+  taskNameStyles: Record<string, number>;
+  baseStyleCount: number;
+} {
+  const fontsBlock = xml.match(/<fonts\b([^>]*)>([\s\S]*?)<\/fonts>/);
+  const xfsBlock = xml.match(/<cellXfs\b([^>]*)>([\s\S]*?)<\/cellXfs>/);
+  if (!fontsBlock || !xfsBlock) throw new Error("Excelテンプレートのフォント・セル書式を読み取れません。");
+
+  const fontCount = Number(fontsBlock[1].match(/\bcount="(\d+)"/)?.[1] ?? "0");
+  const styleCount = Number(xfsBlock[1].match(/\bcount="(\d+)"/)?.[1] ?? "0");
+  const originalFonts = Array.from(fontsBlock[2].matchAll(/<font\b[\s\S]*?<\/font>/g))
+    .map((match) => match[0]);
+  const originalStyles = Array.from(xfsBlock[2].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g))
+    .map((match) => match[0]);
+  if (originalFonts.length !== fontCount || originalStyles.length !== styleCount) {
+    throw new Error("Excelテンプレートのフォント・セル書式の定義数が一致しません。");
+  }
+
+  const setTagAttribute = (tag: string, name: string, value: string): string => {
+    const attribute = new RegExp("\\b" + name + '="[^"]*"');
+    return attribute.test(tag)
+      ? tag.replace(attribute, name + '="' + value + '"')
+      : tag.replace(/\/>$/, ' ' + name + '="' + value + '"/>');
+  };
+
+  const makeFont = (size: string, name: string): string => {
+    let font = originalFonts[0];
+    const sizeTag = font.match(/<sz\b[^>]*\/>/);
+    if (sizeTag) {
+      font = font.replace(sizeTag[0], setTagAttribute(sizeTag[0], "val", size));
+    } else {
+      font = font.replace("<font>", '<font><sz val="' + size + '"/>');
+    }
+
+    const colorTag = font.match(/<color\b[^>]*\/>/);
+    if (colorTag) {
+      font = font.replace(colorTag[0], '<color rgb="FF000000"/>');
+    } else {
+      const updatedSize = font.match(/<sz\b[^>]*\/>/)?.[0];
+      if (updatedSize) font = font.replace(updatedSize, updatedSize + '<color rgb="FF000000"/>');
+    }
+
+    const nameTag = font.match(/<name\b[^>]*\/>/);
+    if (nameTag) {
+      font = font.replace(nameTag[0], setTagAttribute(nameTag[0], "val", name));
+    } else {
+      const sizeAndColor = font.match(/<color\b[^>]*\/>/)?.[0];
+      if (sizeAndColor) font = font.replace(sizeAndColor, sizeAndColor + '<name val="' + name + '"/>');
+    }
+    return font;
+  };
+
+  // Build underline fonts from the actual font IDs used by the template detail cells.
+  // This avoids relying on font IDs from an older version of print-template.xlsx.
+  const addedFontDefinitions: string[] = [];
+  const underlineFontIds = new Map<number, number>();
+  const getUnderlineFontId = (baseFontId: number): number => {
+    const cached = underlineFontIds.get(baseFontId);
+    if (cached !== undefined) return cached;
+    const baseFont = originalFonts[baseFontId];
+    if (!baseFont) throw new Error("作業名セルの元フォントが範囲外です: " + baseFontId);
+    if (/<u(?:\s|\/|>)/.test(baseFont)) {
+      underlineFontIds.set(baseFontId, baseFontId);
+      return baseFontId;
+    }
+
+    let underlined = baseFont;
+    const selfClosingSize = underlined.match(/<sz\b[^>]*\/>/);
+    if (selfClosingSize) {
+      underlined = underlined.replace(selfClosingSize[0], selfClosingSize[0] + "<u/>");
+    } else if (/<\/sz>/.test(underlined)) {
+      underlined = underlined.replace("</sz>", "</sz><u/>");
+    } else {
+      throw new Error("作業名セルのフォントサイズ要素を読み取れません。");
+    }
+    const newFontId = fontCount + addedFontDefinitions.length;
+    addedFontDefinitions.push(underlined);
+    underlineFontIds.set(baseFontId, newFontId);
+    return newFontId;
+  };
+
+  const cellStyleId = (sheetXml: string, address: string): number => {
+    const cell = (sheetXml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? [])
+      .find((item) => item.match(/\br="([^"]+)"/)?.[1] === address);
+    if (!cell) throw new Error("テンプレートにセル " + address + " がありません。");
+    return Number(cell.match(/\bs="(\d+)"/)?.[1] ?? "0");
+  };
+
+  const styleFontId = (styleId: number): number => {
+    const style = originalStyles[styleId];
+    if (!style) throw new Error("セル書式が範囲外です: " + styleId);
+    return Number(style.match(/\bfontId="(\d+)"/)?.[1] ?? "0");
+  };
+
+  // Reserve the underline font IDs before assigning the new title/header/body font IDs.
+  const taskNameBases: Record<string, { baseStyleId: number; underlinedFontId: number }> = {};
+  for (const address of ["G39", "G41", "O39", "O41", "W39", "W41"]) {
+    const baseStyleId = cellStyleId(dailySheetXml, address);
+    taskNameBases[address] = {
+      baseStyleId,
+      underlinedFontId: getUnderlineFontId(styleFontId(baseStyleId)),
+    };
+  }
+
+  const fontIds = {
+    title: fontCount + addedFontDefinitions.length,
+    header: fontCount + addedFontDefinitions.length + 1,
+    body: fontCount + addedFontDefinitions.length + 2,
+    time: fontCount + addedFontDefinitions.length + 3,
+    category: fontCount + addedFontDefinitions.length + 4,
+    name: fontCount + addedFontDefinitions.length + 5,
+    dailyColumnHeader: fontCount + addedFontDefinitions.length + 6,
+  };
+  const newFonts = [
+    makeFont("20", "ＭＳ Ｐゴシック"),
+    makeFont("12", "ＭＳ Ｐゴシック"),
+    makeFont("8", "ＭＳ Ｐゴシック"),
+    makeFont("8", "メイリオ"),
+    makeFont("9", "ＭＳ Ｐゴシック"),
+    makeFont("11", "ＭＳ Ｐゴシック"),
+    makeFont("9", "ＭＳ Ｐゴシック"),
+  ];
+  const allNewFonts = [...addedFontDefinitions, ...newFonts];
+  const updatedFonts = "<fonts" +
+    fontsBlock[1].replace(/\bcount="\d+"/, 'count="' + (fontCount + allNewFonts.length) + '"') +
+    ">" + fontsBlock[2] + allNewFonts.join("") + "</fonts>";
+
+  const addedStyles: string[] = [];
+  const styleCache = new Map<string, number>();
+
+  const createTextStyle = (
+    baseStyleId: number,
+    fontId: number,
+    alignment: TextAlignment
+  ): number => {
+    if (baseStyleId < 0 || baseStyleId >= originalStyles.length) {
+      throw new Error("文字表示を変更する元セル書式が範囲外です: " + baseStyleId);
+    }
+    const key = baseStyleId + ":" + fontId + ":" + JSON.stringify(alignment);
+    const cached = styleCache.get(key);
+    if (cached !== undefined) return cached;
+
+    const style = originalStyles[baseStyleId];
+    const opening = style.match(/^<xf([^>]*)>/);
+    if (!opening) throw new Error("セル書式の開始タグを読み取れません。");
+    let attributes = opening[1].replace(/\/\s*$/, "");
+    const setXfAttribute = (name: string, value: string) => {
+      const attribute = new RegExp("\\b" + name + '="[^"]*"');
+      attributes = attribute.test(attributes)
+        ? attributes.replace(attribute, name + '="' + value + '"')
+        : attributes + " " + name + '="' + value + '"';
+    };
+    setXfAttribute("fontId", String(fontId));
+    setXfAttribute("applyFont", "1");
+    setXfAttribute("applyAlignment", "1");
+
+    const existingAlignment = style.match(/<alignment\b[^>]*\/>/);
+    const alignmentAttributes: Record<string, string> = {};
+    if (existingAlignment) {
+      for (const match of existingAlignment[0].matchAll(/([A-Za-z]+)="([^"]*)"/g)) {
+        const name = match[1];
+        if (!["horizontal", "vertical", "wrapText", "indent"].includes(name)) {
+          alignmentAttributes[name] = match[2];
+        }
+      }
+    }
+    if (alignment.horizontal) alignmentAttributes.horizontal = alignment.horizontal;
+    if (alignment.vertical) alignmentAttributes.vertical = alignment.vertical;
+    if (alignment.wrapText !== undefined) alignmentAttributes.wrapText = alignment.wrapText;
+    if (alignment.indent !== undefined) alignmentAttributes.indent = alignment.indent;
+    const alignmentTag = "<alignment" +
+      Object.entries(alignmentAttributes).map(([name, value]) => " " + name + '="' + value + '"').join("") +
+      "/>";
+
+    const selfClosing = style.endsWith("/>");
+    const innerContent = selfClosing ? "" : style.slice(opening[0].length);
+    const innerWithoutOldAlignment = existingAlignment
+      ? innerContent.replace(existingAlignment[0], "")
+      : innerContent;
+    const contentWithoutClosingTag = innerWithoutOldAlignment.replace(/<\/xf>\s*$/, "");
+    const protectionPosition = contentWithoutClosingTag.indexOf("<protection");
+    const orderedInnerContent = protectionPosition >= 0
+      ? contentWithoutClosingTag.slice(0, protectionPosition) + alignmentTag +
+        contentWithoutClosingTag.slice(protectionPosition)
+      : contentWithoutClosingTag + alignmentTag;
+    const updatedStyle = "<xf" + attributes + ">" +
+      (selfClosing ? alignmentTag : orderedInnerContent) +
+      "</xf>";
+    const styleId = styleCount + addedStyles.length;
+    addedStyles.push(updatedStyle);
+    styleCache.set(key, styleId);
+    return styleId;
+  };
+
+  const toColumnNumber = (letters: string): number => letters.split("").reduce(
+    (total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0
+  );
+
+  const taskNameStyles: Record<string, number> = {};
+  for (const [address, base] of Object.entries(taskNameBases)) {
+    taskNameStyles[address] = createTextStyle(
+      base.baseStyleId,
+      base.underlinedFontId,
+      { horizontal: "left", vertical: "center" }
+    );
+  }
+
+  const buildAssignments = (
+    sheetXml: string,
+    getRole: (address: string, column: number, row: number) =>
+      { fontId: number; alignment: TextAlignment } | null
+  ): Record<string, number> => {
+    const assignments: Record<string, number> = {};
+    const cells = sheetXml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? [];
+    for (const cell of cells) {
+      const reference = cell.match(/\br="([A-Z]+)(\d+)"/);
+      if (!reference) continue;
+      const address = reference[1] + reference[2];
+      const column = toColumnNumber(reference[1]);
+      const row = Number(reference[2]);
+      const role = getRole(address, column, row);
+      if (!role) continue;
+      const baseStyleId = Number(cell.match(/\bs="(\d+)"/)?.[1] ?? "0");
+      assignments[address] = createTextStyle(baseStyleId, role.fontId, role.alignment);
+    }
+    return assignments;
+  };
+
+  const centered = { horizontal: "center", vertical: "center" } as const;
+  const centeredWrapped = { horizontal: "center", vertical: "center", wrapText: "1" } as const;
+  const leftCentered = { horizontal: "left", vertical: "center" } as const;
+  const wrappedLeft = { horizontal: "left", vertical: "center", wrapText: "1" } as const;
+  const wrappedTop = { horizontal: "left", vertical: "top", wrapText: "1" } as const;
+  const dailyStyles = buildAssignments(dailySheetXml, (address, column, row) => {
+    if (address === "F2") return { fontId: fontIds.title, alignment: centered };
+    if (address === "X2") return { fontId: fontIds.name, alignment: centered };
+    if (address === "U9") return {
+      fontId: fontIds.header,
+      alignment: { horizontal: "left", vertical: "top", wrapText: "1", indent: "0" },
+    };
+    if (row === 1 && column >= 21 && column <= 28) {
+      return { fontId: fontIds.category, alignment: centered };
+    }
+    if (row === 8) {
+      return { fontId: fontIds.dailyColumnHeader, alignment: column === 1 ? centeredWrapped : centered };
+    }
+    if (row >= 9 && row <= 35) {
+      if (column === 1) return { fontId: fontIds.time, alignment: { horizontal: "right", vertical: "center" } };
+      if (column >= 3 && column <= 6) return { fontId: fontIds.category, alignment: leftCentered };
+      if (column >= 7 && column <= 10) return { fontId: fontIds.body, alignment: wrappedLeft };
+      if (column >= 11 && column <= 12) return { fontId: fontIds.body, alignment: leftCentered };
+      if (column === 13) return { fontId: fontIds.body, alignment: centered };
+      if (column >= 14 && column <= 15) return { fontId: fontIds.body, alignment: wrappedLeft };
+      if (column >= 16 && column <= 20) return { fontId: fontIds.body, alignment: wrappedTop };
+    }
+    return null;
+  });
+
+  const planStyles = buildAssignments(planSheetXml, (address, column, row) => {
+    if (address === "C1") return { fontId: fontIds.title, alignment: centered };
+    if (row === 3 && column >= 6 && column <= 7) {
+      return { fontId: fontIds.category, alignment: leftCentered };
+    }
+    if (address === "G4") return { fontId: fontIds.name, alignment: centered };
+    if (row === 5 && column >= 2 && column <= 8) {
+      return { fontId: fontIds.category, alignment: leftCentered };
+    }
+    if (row === 6 && column >= 2 && column <= 8) {
+      return { fontId: fontIds.header, alignment: centeredWrapped };
+    }
+    if (column === 1 && row >= 9 && row <= 25) {
+      return { fontId: fontIds.time, alignment: { horizontal: "right", vertical: "center" } };
+    }
+    if (row >= 7 && row <= 27) {
+      if (column === 2) return { fontId: fontIds.category, alignment: leftCentered };
+      if (column >= 3 && column <= 8) return { fontId: fontIds.body, alignment: wrappedLeft };
+    }
+    if (address === "D28") return { fontId: fontIds.body, alignment: centered };
+    return null;
+  });
+
+  const updatedXfs = "<cellXfs" +
+    xfsBlock[1].replace(/\bcount="\d+"/, 'count="' + (styleCount + addedStyles.length) + '"') +
+    ">" + xfsBlock[2] + addedStyles.join("") + "</cellXfs>";
+
+  return {
+    xml: xml.replace(fontsBlock[0], updatedFonts).replace(xfsBlock[0], updatedXfs),
+    dailyStyles,
+    planStyles,
+    taskNameStyles,
+    baseStyleCount: styleCount + addedStyles.length,
+  };
+}
+
+function addDailyReportStyles(
+  xml: string,
+  dailySheetXml: string,
+  planSheetXml: string
+): ExcelTextStylePlan {
+  const withText = addWatanabeTextStyles(xml, dailySheetXml, planSheetXml);
+  const withBoundaryStyles = addTaskRowBoundaryBorderStyles(withText.xml);
+  return {
+    ...withText,
+    xml: withBoundaryStyles.xml,
+    baseStyleCount: withBoundaryStyles.baseStyleCount,
+  };
+}
 function setSheetTabSelected(xml: string, selected: boolean): string {
   const view = xml.match(/<sheetView\b[^>]*>/);
   if (!view) throw new Error("Excelシートの表示設定を読み取れません。");
@@ -698,6 +975,7 @@ function setPlanPrintToOneA4Page(xml: string): string {
   return xml;
 }
 
+
 async function applyTemplate(
   sheetUpdates: Record<string, Record<string, CellValue>>,
   options?: {
@@ -708,25 +986,34 @@ async function applyTemplate(
   }
 ): Promise<Buffer> {
   const source = await readFile(TEMPLATE_PATH);
+  const templateDailyXml = readZipEntryText(source, "xl/worksheets/sheet1.xml");
+  const templatePlanXml = readZipEntryText(source, "xl/worksheets/sheet2.xml");
+  const stylePlan = addDailyReportStyles(
+    readZipEntryText(source, "xl/styles.xml"),
+    templateDailyXml,
+    templatePlanXml
+  );
   const updates = new Map<string, (xml: string) => string>();
 
   for (const [sheetFile, values] of Object.entries(sheetUpdates)) {
     updates.set(sheetFile, (xml) => {
       let result = xml;
       if (sheetFile === "xl/worksheets/sheet2.xml") {
-        // 業務計画書のD列は123ピクセル、印刷はA4一枚に収めます。
+        result = applyCellStyleAssignments(result, stylePlan.planStyles);
+        // 業務計画書の既存印刷設定・列幅の調整は従来どおり維持します。
         result = setColumnWidthPixels(result, 4, 123);
         result = setPlanPrintToOneA4Page(result);
       }
       if (sheetFile === "xl/worksheets/sheet1.xml") {
+        result = applyCellStyleAssignments(result, stylePlan.dailyStyles);
         result = updateDailyActivityMerges(result, options?.dailyActivityRanges ?? []);
-        result = applyTaskNameUnderlines(result);
+        result = applyCellStyleAssignments(result, stylePlan.taskNameStyles);
         result = applyTaskRowBoundaryBorders(
           result,
           options?.dailyTaskStartRows ?? [],
-          options?.dailyTaskEndRows ?? []
+          options?.dailyTaskEndRows ?? [],
+          stylePlan.baseStyleCount
         );
-        result = result.replace(/(<c\b[^>]*\br="U9"[^>]*\bs=")\d+(")/, "$1" + "171" + "$2");
       }
       for (const [address, value] of Object.entries(values)) {
         result = patchCell(result, address, value);
@@ -735,9 +1022,9 @@ async function applyTemplate(
     });
   }
 
-  if (sheetUpdates["xl/worksheets/sheet1.xml"]) {
-    updates.set("xl/styles.xml", addDailyReportStyles);
-  }
+  // Keep the template's worksheets, dimensions, merges, and page definitions.
+  // Only append derived fonts/styles for output text and dynamic task separators.
+  updates.set("xl/styles.xml", () => stylePlan.xml);
 
   if (options?.activeTab !== undefined) {
     const existingWorkbookUpdate = updates.get("xl/workbook.xml");
@@ -759,7 +1046,6 @@ async function applyTemplate(
 
   return updateZipEntries(source, updates);
 }
-
 function splitMinutes(value: number): [number, number] {
   return [Math.floor(value / 60), value % 60];
 }
@@ -848,13 +1134,11 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   });
 
   const activityRanges: DailyActivityRange[] = [];
-  // 最初の作業の開始行に上線を付け、各作業の終了行に下線を付けます。
-  // これにより、作業間の区切りに加えて全体の先頭・末尾も線で囲みます。
-  const chronologicalPlacements = [...placements].sort((a, b) =>
-    a.item.startTime.localeCompare(b.item.startTime)
-  );
-  const firstPlacement = chronologicalPlacements[0];
-  const taskStartRows = firstPlacement ? [firstPlacement.range.startRow] : [];
+  // すべての作業の開始行に上線、終了行に下線を付けます。
+  // 同じ行から始まる作業は1本の線にまとめ、作業欄（C:T）だけに適用します。
+  const taskStartRows = [...new Set(
+    placements.map((placement) => placement.range.startRow)
+  )].sort((a, b) => a - b);
   const taskEndRows = [...new Set(
     placements.map((placement) => placement.range.endRow)
   )].sort((a, b) => a - b);
