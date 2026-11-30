@@ -101,17 +101,17 @@ async function main() {
 
   assert.equal(daily.getCell("F2").font?.size, 18, "日報タイトルは18pt");
   assert.notEqual(daily.getCell("F2").font?.bold, true, "日報タイトルは太字にしない");
-  assert.equal(daily.getCell("A8").font?.size, 6.75, "日報見出しは9px相当");
-  assert.equal(daily.getCell("X2").font?.size, 6.75, "氏名は9px相当");
-  assert.equal(daily.getCell("A11").font?.size, 6.75, "時間表示は9px相当");
+  assert.equal(daily.getCell("A8").font?.size, 7, "日報見出しは9px相当");
+  assert.equal(daily.getCell("X2").font?.size, 7, "氏名は9px相当");
+  assert.equal(daily.getCell("A11").font?.size, 7, "時間表示は9px相当");
   assert.equal(daily.getCell("A11").font?.name, "メイリオ", "時間表示はメイリオ");
-  assert.equal(daily.getCell("C11").font?.size, 6.75, "作業分類は9px相当");
-  assert.equal(daily.getCell("G11").font?.size, 6.75, "作業内容は9px相当");
+  assert.equal(daily.getCell("C11").font?.size, 7, "作業分類は9px相当");
+  assert.equal(daily.getCell("G11").font?.size, 7, "作業内容は9px相当");
   assert.equal(daily.getCell("G11").alignment?.wrapText, true, "作業内容を折り返す");
-  assert.equal(daily.getCell("N11").font?.size, 6.75, "成果物は9px相当");
-  assert.equal(daily.getCell("P11").font?.size, 6.75, "問題点と対策は9px相当");
+  assert.equal(daily.getCell("N11").font?.size, 7, "成果物は9px相当");
+  assert.equal(daily.getCell("P11").font?.size, 7, "問題点と対策は9px相当");
   assert.equal(daily.getCell("P11").alignment?.wrapText, true, "問題点と対策を折り返す");
-  assert.equal(daily.getCell("U9").font?.size, 6.75, "一日の反省・所感は9px相当");
+  assert.equal(daily.getCell("U9").font?.size, 7, "一日の反省・所感は9px相当");
   assert.deepEqual(
     {
       horizontal: daily.getCell("U9").alignment?.horizontal,
@@ -132,13 +132,13 @@ async function main() {
   assert.match(String(daily.getCell("U9").value), /長い文章が所感欄で読みやすく折り返される/);
 
   assert.equal(plan.getCell("C1").font?.size, 18, "計画書タイトルは18pt");
-  assert.equal(plan.getCell("B6").font?.size, 6.75, "計画書見出しは9px相当");
-  assert.equal(plan.getCell("G4").font?.size, 6.75, "計画書氏名は9px相当");
-  assert.equal(plan.getCell("B7").font?.size, 6.75, "計画書分類は9px相当");
-  assert.equal(plan.getCell("C7").font?.size, 6.75, "計画書本文は9px相当");
+  assert.equal(plan.getCell("B6").font?.size, 7, "計画書見出しは9px相当");
+  assert.equal(plan.getCell("G4").font?.size, 7, "計画書氏名は9px相当");
+  assert.equal(plan.getCell("B7").font?.size, 7, "計画書分類は9px相当");
+  assert.equal(plan.getCell("C7").font?.size, 7, "計画書本文は9px相当");
   assert.equal(plan.getCell("C7").alignment?.wrapText, true, "計画書本文を折り返す");
   assert.equal(plan.getCell("C7").value, "Excel帳票の文字表示を確認");
-  assert.equal(daily.getCell("G39").font?.size, 6.75, "下部作業詳細は9px相当");
+  assert.equal(daily.getCell("G39").font?.size, 7, "下部作業詳細は9px相当");
 
   const template = new ExcelJS.Workbook();
   await template.xlsx.readFile(path.join(root, "public", "templates", "print-template.xlsx"));
