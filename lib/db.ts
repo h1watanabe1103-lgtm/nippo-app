@@ -12,10 +12,38 @@ export const DEMO_EMPLOYEE_NAMES = [
 ] as const;
 
 let database: Database | null = null;
+let databaseFileSignature: string | null = null;
 const dbPath = path.join(process.cwd(), "nippo.db");
 
+/**
+ * Next.js can bundle a route handler and a Server Component separately.
+ * In that case each bundle may keep its own sql.js connection in memory.
+ * Compare the on-disk DB version before reusing a cached connection so a
+ * page request sees writes made by another route bundle.
+ */
+function getDbFileSignature(): string | null {
+  try {
+    const stats = fs.statSync(dbPath, { bigint: true });
+    return `${stats.mtimeNs}:${stats.size}`;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 export async function getDb(): Promise<Database> {
-  if (database) return database;
+  const currentSignature = getDbFileSignature();
+  if (database && currentSignature === databaseFileSignature) return database;
+
+  // The DB file was changed by another module instance/process. Discard the
+  // stale in-memory copy and load the latest saved database from disk.
+  if (database) {
+    database.close();
+    database = null;
+  }
+  databaseFileSignature = null;
+
+  const sourceSignature = currentSignature;
 
   const wasmPath = path.join(process.cwd(), "node_modules/sql.js/dist/sql-wasm.wasm");
   const SQL = await initSqlJs({ locateFile: () => wasmPath });
@@ -107,10 +135,15 @@ export async function getDb(): Promise<Database> {
     }
   }
 
-  if (usersChanged || schemaChanged) saveDb(database);
+  if (usersChanged || schemaChanged) {
+    saveDb(database);
+  } else {
+    databaseFileSignature = sourceSignature;
+  }
   return database;
 }
 
 export function saveDb(db: Database): void {
   fs.writeFileSync(dbPath, Buffer.from(db.export()));
+  databaseFileSignature = getDbFileSignature();
 }
