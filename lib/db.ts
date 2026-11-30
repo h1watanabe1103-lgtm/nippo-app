@@ -8,6 +8,7 @@ export const DEMO_EMPLOYEE_NAMES = [
   "鈴木 一郎",
   "田中 美咲",
   "高橋 健",
+  "渡邊 弘隆",
 ] as const;
 
 let database: Database | null = null;
