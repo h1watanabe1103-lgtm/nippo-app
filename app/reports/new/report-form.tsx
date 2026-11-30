@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { calculateSummary, formatMinutes, timeToMinutes, validateDailyReport } from "@/lib/report-calculations";
 import {
   WORK_CATEGORIES,
@@ -73,7 +72,6 @@ export default function DailyReportForm({
   initialUserId?: number;
   copyFrom?: string;
 }) {
-  const router = useRouter();
   const [form, setForm] = useState<DailyReportInput>(() => ({
     targetDate: initialDate ?? today(),
     userId: initialUserId ?? users[0]?.id ?? 0,
@@ -250,8 +248,10 @@ export default function DailyReportForm({
         setErrors(result.errors ?? [result.error ?? "日報を保存できませんでした。"]);
         return;
       }
-      router.push(`/?userId=${form.userId}`);
-      router.refresh();
+      // 保存APIの完了後にページ全体を再読み込みし、サーバー側で最新DBを取得します。
+      // router.push と router.refresh を連続実行すると、遷移先ではなく遷移前を
+      // refresh してしまい、一覧に古い表示が残る場合があります。
+      window.location.assign(`/?userId=${encodeURIComponent(String(form.userId))}`);
     } catch {
       setErrors(["サーバーに接続できませんでした。"]);
     } finally {
