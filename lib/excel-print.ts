@@ -587,12 +587,12 @@ function addWatanabeTextStyles(
     name: fontCount + addedFontDefinitions.length + 5,
   };
   const newFonts = [
-    makeFont("20", "ＭＳ Ｐゴシック"),
-    makeFont("12", "ＭＳ Ｐゴシック"),
+    makeFont("18", "ＭＳ Ｐゴシック"),
+    makeFont("10", "ＭＳ Ｐゴシック"),
+    makeFont("7", "ＭＳ Ｐゴシック"),
+    makeFont("7", "メイリオ"),
     makeFont("8", "ＭＳ Ｐゴシック"),
-    makeFont("8", "メイリオ"),
-    makeFont("9", "ＭＳ Ｐゴシック"),
-    makeFont("11", "ＭＳ Ｐゴシック"),
+    makeFont("10", "ＭＳ Ｐゴシック"),
   ];
   const allNewFonts = [...addedFontDefinitions, ...newFonts];
   const updatedFonts = "<fonts" +
