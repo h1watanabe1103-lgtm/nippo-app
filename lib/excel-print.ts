@@ -771,22 +771,6 @@ function addDailyReportStyles(
     baseStyleCount: withBoundaryStyles.baseStyleCount,
   };
 }
-function addDailyReportStyles(
-  xml: string,
-  dailySheetXml: string,
-  planSheetXml: string
-): ExcelTextStylePlan {
-  const withReflection = addReflectionCellStyle(xml);
-  const withTaskNames = addTaskUnderlineStyles(withReflection);
-  const withText = addWatanabeTextStyles(withTaskNames, dailySheetXml, planSheetXml);
-  const withBoundaryStyles = addTaskRowBoundaryBorderStyles(withText.xml);
-  return {
-    xml: withBoundaryStyles.xml,
-    dailyStyles: withText.dailyStyles,
-    planStyles: withText.planStyles,
-    baseStyleCount: withBoundaryStyles.baseStyleCount,
-  };
-}
 function setSheetTabSelected(xml: string, selected: boolean): string {
   const view = xml.match(/<sheetView\b[^>]*>/);
   if (!view) throw new Error("Excelシートの表示設定を読み取れません。");
