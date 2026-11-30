@@ -99,19 +99,20 @@ async function main() {
   assert.ok(daily, "日報シートがありません");
   assert.ok(plan, "業務計画書シートがありません");
 
-  assert.equal(daily.getCell("F2").font?.size, 18, "日報タイトルは18pt");
+  assert.equal(daily.getCell("F2").font?.size, 20, "日報タイトルは20pt");
   assert.notEqual(daily.getCell("F2").font?.bold, true, "日報タイトルは太字にしない");
   assert.equal(daily.getCell("A8").font?.size, 9, "日報見出しは9pt");
-  assert.equal(daily.getCell("X2").font?.size, 9, "氏名は9pt");
-  assert.equal(daily.getCell("A11").font?.size, 9, "時間表示は9pt");
+  assert.equal(daily.getCell("C8").font?.size, 9, "日報見出し行は9pt");
+  assert.equal(daily.getCell("X2").font?.size, 11, "氏名は11pt");
+  assert.equal(daily.getCell("A11").font?.size, 8, "時間表示は8pt");
   assert.equal(daily.getCell("A11").font?.name, "メイリオ", "時間表示はメイリオ");
   assert.equal(daily.getCell("C11").font?.size, 9, "作業分類は9pt");
-  assert.equal(daily.getCell("G11").font?.size, 9, "作業内容は9pt");
+  assert.equal(daily.getCell("G11").font?.size, 8, "作業内容は8pt");
   assert.equal(daily.getCell("G11").alignment?.wrapText, true, "作業内容を折り返す");
-  assert.equal(daily.getCell("N11").font?.size, 9, "成果物は9pt");
-  assert.equal(daily.getCell("P11").font?.size, 9, "問題点と対策は9pt");
+  assert.equal(daily.getCell("N11").font?.size, 8, "成果物は8pt");
+  assert.equal(daily.getCell("P11").font?.size, 8, "問題点と対策は8pt");
   assert.equal(daily.getCell("P11").alignment?.wrapText, true, "問題点と対策を折り返す");
-  assert.equal(daily.getCell("U9").font?.size, 9, "一日の反省・所感は9pt");
+  assert.equal(daily.getCell("U9").font?.size, 12, "一日の反省・所感は12pt");
   assert.deepEqual(
     {
       horizontal: daily.getCell("U9").alignment?.horizontal,
@@ -131,14 +132,14 @@ async function main() {
   assert.match(String(daily.getCell("P11").value), /長文がセル内で折り返される/);
   assert.match(String(daily.getCell("U9").value), /長い文章が所感欄で読みやすく折り返される/);
 
-  assert.equal(plan.getCell("C1").font?.size, 18, "計画書タイトルは18pt");
-  assert.equal(plan.getCell("B6").font?.size, 9, "計画書見出しは9pt");
-  assert.equal(plan.getCell("G4").font?.size, 9, "計画書氏名は9pt");
+  assert.equal(plan.getCell("C1").font?.size, 20, "計画書タイトルは20pt");
+  assert.equal(plan.getCell("B6").font?.size, 12, "計画書見出しは12pt");
+  assert.equal(plan.getCell("G4").font?.size, 11, "計画書氏名は11pt");
   assert.equal(plan.getCell("B7").font?.size, 9, "計画書分類は9pt");
-  assert.equal(plan.getCell("C7").font?.size, 9, "計画書本文は9pt");
+  assert.equal(plan.getCell("C7").font?.size, 8, "計画書本文は8pt");
   assert.equal(plan.getCell("C7").alignment?.wrapText, true, "計画書本文を折り返す");
   assert.equal(plan.getCell("C7").value, "Excel帳票の文字表示を確認");
-  assert.equal(daily.getCell("G39").font?.size, 9, "下部作業詳細は9pt");
+  assert.equal(daily.getCell("G39").font?.underline, true, "下部作業詳細の下線を維持");
 
   const template = new ExcelJS.Workbook();
   await template.xlsx.readFile(path.join(root, "public", "templates", "print-template.xlsx"));
