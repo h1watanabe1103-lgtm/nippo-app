@@ -540,12 +540,12 @@ function addWatanabeTextStyles(
       return baseFontId;
     }
 
-    // Excelはフォントをptで保持するため、9pxに近い7ptへ統一します。
+    // Excelはフォントをptで保持するため、9ptへ統一します。
     // 既存の下線や書体などは維持し、サイズだけを調整したフォントを作成します。
     let underlined = baseFont;
     const selfClosingSize = underlined.match(/<sz\b[^>]*\/>/);
     if (selfClosingSize) {
-      const smallerSize = setTagAttribute(selfClosingSize[0], "val", "7");
+      const smallerSize = setTagAttribute(selfClosingSize[0], "val", "9");
       underlined = underlined.replace(
         selfClosingSize[0],
         smallerSize + (/<u(?:\s|\/|>)/.test(underlined) ? "" : "<u/>")
@@ -555,7 +555,7 @@ function addWatanabeTextStyles(
       if (!openingSize) throw new Error("作業名セルのフォントサイズ要素を読み取れません。");
       underlined = underlined.replace(
         openingSize[0],
-        setTagAttribute(openingSize[0], "val", "7")
+        setTagAttribute(openingSize[0], "val", "9")
       );
       if (!/<u(?:\s|\/|>)/.test(underlined)) {
         underlined = underlined.replace("</sz>", "</sz><u/>");
@@ -602,11 +602,11 @@ function addWatanabeTextStyles(
   };
   const newFonts = [
     makeFont("18", "ＭＳ Ｐゴシック"),
-    makeFont("7", "ＭＳ Ｐゴシック"),
-    makeFont("7", "ＭＳ Ｐゴシック"),
-    makeFont("7", "メイリオ"),
-    makeFont("7", "ＭＳ Ｐゴシック"),
-    makeFont("7", "ＭＳ Ｐゴシック"),
+    makeFont("9", "ＭＳ Ｐゴシック"),
+    makeFont("9", "ＭＳ Ｐゴシック"),
+    makeFont("9", "メイリオ"),
+    makeFont("9", "ＭＳ Ｐゴシック"),
+    makeFont("9", "ＭＳ Ｐゴシック"),
   ];
   const allNewFonts = [...addedFontDefinitions, ...newFonts];
   const updatedFonts = "<fonts" +
