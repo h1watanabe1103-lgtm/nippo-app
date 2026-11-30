@@ -151,8 +151,21 @@ async function main() {
     "日報の列幅を維持",
   );
   assert.equal(daily.pageSetup.orientation, templateDaily.pageSetup.orientation, "日報の印刷方向を維持");
+  assert.deepEqual(
+    Array.from({ length: templateDaily.rowCount }, (_, index) => daily.getRow(index + 1).height),
+    Array.from({ length: templateDaily.rowCount }, (_, index) => templateDaily.getRow(index + 1).height),
+    "日報の行高を維持",
+  );
+  assert.deepEqual(daily.getCell("F2").fill, templateDaily.getCell("F2").fill, "日報タイトルの背景色を維持");
+  assert.deepEqual(daily.getCell("F2").border, templateDaily.getCell("F2").border, "日報タイトルの基本罫線を維持");
+  assert.deepEqual(daily.getCell("U9").border, templateDaily.getCell("U9").border, "所感欄の基本罫線を維持");
   assert.equal(plan.rowCount, templatePlan.rowCount, "計画書の行数を維持");
   assert.equal(plan.columnCount, templatePlan.columnCount, "計画書の列数を維持");
+  assert.deepEqual(
+    Array.from({ length: templatePlan.rowCount }, (_, index) => plan.getRow(index + 1).height),
+    Array.from({ length: templatePlan.rowCount }, (_, index) => templatePlan.getRow(index + 1).height),
+    "計画書の行高を維持",
+  );
 
   const dailyOnly = await createDailyReportExcel(dailyInput, "検証 太郎");
   const dailyOnlyWorkbook = new ExcelJS.Workbook();
