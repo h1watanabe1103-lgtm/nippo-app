@@ -555,6 +555,29 @@ function addWatanabeTextStyles(
     return newFontId;
   };
 
+  const cellStyleId = (sheetXml: string, address: string): number => {
+    const cell = (sheetXml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? [])
+      .find((item) => item.match(/\br="([^"]+)"/)?.[1] === address);
+    if (!cell) throw new Error("テンプレートにセル " + address + " がありません。");
+    return Number(cell.match(/\bs="(\d+)"/)?.[1] ?? "0");
+  };
+
+  const styleFontId = (styleId: number): number => {
+    const style = originalStyles[styleId];
+    if (!style) throw new Error("セル書式が範囲外です: " + styleId);
+    return Number(style.match(/\bfontId="(\d+)"/)?.[1] ?? "0");
+  };
+
+  // Reserve the underline font IDs before assigning the new title/header/body font IDs.
+  const taskNameBases: Record<string, { baseStyleId: number; underlinedFontId: number }> = {};
+  for (const address of ["G39", "G41", "O39", "O41", "W39", "W41"]) {
+    const baseStyleId = cellStyleId(dailySheetXml, address);
+    taskNameBases[address] = {
+      baseStyleId,
+      underlinedFontId: getUnderlineFontId(styleFontId(baseStyleId)),
+    };
+  }
+
   const fontIds = {
     title: fontCount + addedFontDefinitions.length,
     header: fontCount + addedFontDefinitions.length + 1,
@@ -647,26 +670,11 @@ function addWatanabeTextStyles(
     (total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0
   );
 
-  const cellStyleId = (sheetXml: string, address: string): number => {
-    const cell = (sheetXml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? [])
-      .find((item) => item.match(/\br="([^"]+)"/)?.[1] === address);
-    if (!cell) throw new Error("テンプレートにセル " + address + " がありません。");
-    return Number(cell.match(/\bs="(\d+)"/)?.[1] ?? "0");
-  };
-
-  const styleFontId = (styleId: number): number => {
-    const style = originalStyles[styleId];
-    if (!style) throw new Error("セル書式が範囲外です: " + styleId);
-    return Number(style.match(/\bfontId="(\d+)"/)?.[1] ?? "0");
-  };
-
   const taskNameStyles: Record<string, number> = {};
-  for (const address of ["G39", "G41", "O39", "O41", "W39", "W41"]) {
-    const baseStyleId = cellStyleId(dailySheetXml, address);
-    const underlinedFontId = getUnderlineFontId(styleFontId(baseStyleId));
+  for (const [address, base] of Object.entries(taskNameBases)) {
     taskNameStyles[address] = createTextStyle(
-      baseStyleId,
-      underlinedFontId,
+      base.baseStyleId,
+      base.underlinedFontId,
       { horizontal: "left", vertical: "center" }
     );
   }
