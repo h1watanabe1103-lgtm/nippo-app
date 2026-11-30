@@ -645,6 +645,7 @@ function addWatanabeTextStyles(
   };
 
   const centered = { horizontal: "center", vertical: "center" } as const;
+  const centeredWrapped = { horizontal: "center", vertical: "center", wrapText: "1" } as const;
   const leftCentered = { horizontal: "left", vertical: "center" } as const;
   const wrappedLeft = { horizontal: "left", vertical: "center", wrapText: "1" } as const;
   const wrappedTop = { horizontal: "left", vertical: "top", wrapText: "1" } as const;
@@ -658,7 +659,9 @@ function addWatanabeTextStyles(
     if (row === 1 && column >= 21 && column <= 28) {
       return { fontId: 3, alignment: centered };
     }
-    if (row === 8) return { fontId: fontIds.header, alignment: centered };
+    if (row === 8) {
+      return { fontId: fontIds.header, alignment: column === 1 ? centeredWrapped : centered };
+    }
     if (row >= 9 && row <= 35) {
       if (column === 1) return { fontId: fontIds.time, alignment: { horizontal: "right", vertical: "center" } };
       if (column >= 3 && column <= 6) return { fontId: 3, alignment: leftCentered };
@@ -681,7 +684,7 @@ function addWatanabeTextStyles(
       return { fontId: 3, alignment: leftCentered };
     }
     if (row === 6 && column >= 2 && column <= 8) {
-      return { fontId: fontIds.header, alignment: centered };
+      return { fontId: fontIds.header, alignment: centeredWrapped };
     }
     if (column === 1 && row >= 9 && row <= 25) {
       return { fontId: fontIds.time, alignment: { horizontal: "right", vertical: "center" } };
