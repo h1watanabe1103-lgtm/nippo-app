@@ -99,38 +99,49 @@ async function main() {
   assert.ok(daily, "日報シートがありません");
   assert.ok(plan, "業務計画書シートがありません");
 
-  assert.equal(daily.getCell("F2").font?.size, 20, "日報タイトルは20pt");
-  assert.notEqual(daily.getCell("F2").font?.bold, true, "日報タイトルは太字にしない");
+  assert.equal(daily.getCell("I2").font?.size, 20, "日報タイトルは20pt");
+  assert.notEqual(daily.getCell("I2").font?.bold, true, "日報タイトルは太字にしない");
   assert.equal(daily.getCell("A8").font?.size, 9, "日報見出しは9pt");
-  assert.equal(daily.getCell("C8").font?.size, 9, "日報見出し行は9pt");
-  assert.equal(daily.getCell("X2").font?.size, 11, "氏名は11pt");
+  assert.equal(daily.getCell("E8").font?.size, 9, "日報見出し行は9pt");
+  assert.equal(daily.getCell("AC2").font?.size, 11, "氏名は11pt");
+  assert.equal(daily.getCell("AD1").value, 2026, "作成年月日の年");
+  assert.equal(daily.getCell("AF1").value, 11, "作成年月日の月");
+  assert.equal(daily.getCell("AI1").value, 27, "作成年月日の日");
   assert.equal(daily.getCell("A11").font?.size, 8, "時間表示は8pt");
   assert.equal(daily.getCell("A11").font?.name, "メイリオ", "時間表示はメイリオ");
-  assert.equal(daily.getCell("C11").font?.size, 9, "作業分類は9pt");
-  assert.equal(daily.getCell("G11").font?.size, 8, "作業内容は8pt");
-  assert.equal(daily.getCell("G11").alignment?.wrapText, true, "作業内容を折り返す");
-  assert.equal(daily.getCell("N11").font?.size, 8, "成果物は8pt");
-  assert.equal(daily.getCell("P11").font?.size, 8, "問題点と対策は8pt");
-  assert.equal(daily.getCell("P11").alignment?.wrapText, true, "問題点と対策を折り返す");
-  assert.equal(daily.getCell("U9").font?.size, 12, "一日の反省・所感は12pt");
+  assert.equal(daily.getCell("G11").font?.size, 9, "作業分類は9pt");
+  assert.equal(daily.getCell("K11").font?.size, 8, "作業内容は8pt");
+  assert.equal(daily.getCell("K11").alignment?.wrapText, true, "作業内容を折り返す");
+  assert.equal(daily.getCell("N11").font?.size, 8, "作業時間は8pt");
+  assert.equal(daily.getCell("Q11").font?.size, 8, "完了状況は8pt");
+  assert.equal(daily.getCell("R11").font?.size, 8, "成果物は8pt");
+  assert.equal(daily.getCell("T11").font?.size, 8, "問題点と対策は8pt");
+  assert.equal(daily.getCell("T11").alignment?.wrapText, true, "問題点と対策を折り返す");
+  assert.equal(daily.getCell("Z9").font?.size, 8, "一日の反省・所感は8pt");
   assert.deepEqual(
     {
-      horizontal: daily.getCell("U9").alignment?.horizontal,
-      vertical: daily.getCell("U9").alignment?.vertical,
-      wrapText: daily.getCell("U9").alignment?.wrapText,
+      horizontal: daily.getCell("Z9").alignment?.horizontal,
+      vertical: daily.getCell("Z9").alignment?.vertical,
+      wrapText: daily.getCell("Z9").alignment?.wrapText,
     },
     { horizontal: "left", vertical: "top", wrapText: true },
     "所感欄は左上揃え・折り返し",
   );
 
   assert.equal(daily.getCell("G11").border.top?.style, "hair", "1件目の開始線");
-  assert.equal(daily.getCell("G12").border.bottom?.style, "hair", "1件目の終了線");
-  assert.equal(daily.getCell("G13").border.top?.style, "hair", "2件目の開始線");
-  assert.equal(daily.getCell("G15").border.bottom?.style, "hair", "2件目の終了線");
-  assert.notEqual(daily.getCell("U9").border.top?.style, "hair", "作業区切り線を所感欄へ伸ばさない");
-  assert.equal(daily.getCell("G11").value, "Excel出力の文字表示と区切り線を確認");
-  assert.match(String(daily.getCell("P11").value), /長文がセル内で折り返される/);
-  assert.match(String(daily.getCell("U9").value), /長い文章が所感欄で読みやすく折り返される/);
+  assert.equal(daily.getCell("G14").border.bottom?.style, "hair", "1件目の終了線");
+  assert.equal(daily.getCell("G16").border.top?.style, "hair", "2件目の開始線");
+  assert.equal(daily.getCell("G20").border.bottom?.style, "hair", "2件目の終了線");
+  assert.notEqual(daily.getCell("Z9").border.top?.style, "hair", "作業区切り線を所感欄へ伸ばさない");
+  assert.equal(daily.getCell("K11").value, "Excel出力の文字表示と区切り線を確認");
+  assert.equal(daily.getCell("G11").value, "開発");
+  assert.equal(daily.getCell("Q11").value, "完");
+  assert.match(String(daily.getCell("T11").value), /長文がセル内で折り返される/);
+  assert.match(String(daily.getCell("Z9").value), /長い文章が所感欄で読みやすく折り返される/);
+  assert.equal(daily.getCell("J57").value, "Excel出力の文字表示と区切り線を確認");
+  assert.equal(daily.getCell("M57").value, 1, "作業詳細の時間");
+  assert.equal(daily.getCell("O57").value, 0, "作業詳細の分");
+  assert.equal(daily.getCell("J57").font?.underline, true, "下部作業詳細の下線を維持");
 
   assert.equal(plan.getCell("C1").font?.size, 20, "計画書タイトルは20pt");
   assert.equal(plan.getCell("B6").font?.size, 12, "計画書見出しは12pt");
@@ -139,7 +150,6 @@ async function main() {
   assert.equal(plan.getCell("C7").font?.size, 8, "計画書本文は8pt");
   assert.equal(plan.getCell("C7").alignment?.wrapText, true, "計画書本文を折り返す");
   assert.equal(plan.getCell("C7").value, "Excel帳票の文字表示を確認");
-  assert.equal(daily.getCell("G39").font?.underline, true, "下部作業詳細の下線を維持");
 
   const template = new ExcelJS.Workbook();
   await template.xlsx.readFile(path.join(root, "public", "templates", "print-template.xlsx"));
@@ -159,9 +169,9 @@ async function main() {
     Array.from({ length: templateDaily.rowCount }, (_, index) => templateDaily.getRow(index + 1).height),
     "日報の行高を維持",
   );
-  assert.deepEqual(daily.getCell("F2").fill, templateDaily.getCell("F2").fill, "日報タイトルの背景色を維持");
-  assert.deepEqual(daily.getCell("F2").border, templateDaily.getCell("F2").border, "日報タイトルの基本罫線を維持");
-  assert.deepEqual(daily.getCell("U9").border, templateDaily.getCell("U9").border, "所感欄の基本罫線を維持");
+  assert.deepEqual(daily.getCell("I2").fill, templateDaily.getCell("I2").fill, "日報タイトルの背景色を維持");
+  assert.deepEqual(daily.getCell("I2").border, templateDaily.getCell("I2").border, "日報タイトルの基本罫線を維持");
+  assert.deepEqual(daily.getCell("Z9").border, templateDaily.getCell("Z9").border, "所感欄の基本罫線を維持");
   assert.equal(plan.rowCount, templatePlan.rowCount, "計画書の行数を維持");
   assert.equal(plan.columnCount, templatePlan.columnCount, "計画書の列数を維持");
   assert.deepEqual(
