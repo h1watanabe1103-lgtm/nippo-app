@@ -112,7 +112,7 @@ async function main() {
   assert.equal(daily.getCell("N11").font?.size, 8, "成果物は8pt");
   assert.equal(daily.getCell("P11").font?.size, 8, "問題点と対策は8pt");
   assert.equal(daily.getCell("P11").alignment?.wrapText, true, "問題点と対策を折り返す");
-  assert.equal(daily.getCell("U9").font?.size, 12, "一日の反省・所感は12pt");
+  assert.equal(daily.getCell("U9").font?.size, 8, "一日の反省・所感は8pt");
   assert.deepEqual(
     {
       horizontal: daily.getCell("U9").alignment?.horizontal,
