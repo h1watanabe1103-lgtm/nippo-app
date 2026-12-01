@@ -169,8 +169,8 @@ async function main() {
     Array.from({ length: templateDaily.rowCount }, (_, index) => templateDaily.getRow(index + 1).height),
     "日報の行高を維持",
   );
-  assert.deepEqual(daily.getCell("F2").fill, templateDaily.getCell("F2").fill, "日報タイトルの背景色を維持");
-  assert.deepEqual(daily.getCell("F2").border, templateDaily.getCell("F2").border, "日報タイトルの基本罫線を維持");
+  assert.deepEqual(daily.getCell("I2").fill, templateDaily.getCell("I2").fill, "日報タイトルの背景色を維持");
+  assert.deepEqual(daily.getCell("I2").border, templateDaily.getCell("I2").border, "日報タイトルの基本罫線を維持");
   assert.deepEqual(daily.getCell("Z9").border, templateDaily.getCell("Z9").border, "所感欄の基本罫線を維持");
   assert.equal(plan.rowCount, templatePlan.rowCount, "計画書の行数を維持");
   assert.equal(plan.columnCount, templatePlan.columnCount, "計画書の列数を維持");
