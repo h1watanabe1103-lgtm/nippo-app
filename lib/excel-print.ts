@@ -244,8 +244,11 @@ interface DailyActivityRange {
 
 function templateRowForMinute(minute: number): number | null {
   if (minute < 8 * 60 || minute >= 24 * 60) return null;
-  if (minute < 18 * 60) return 9 + Math.floor((minute - 8 * 60) / 30);
-  return 29 + Math.floor((minute - 18 * 60) / 60);
+  // 新しい原紙は08:00〜09:00が30分単位、09:00〜18:00が15分単位、
+  // 18:00〜24:00が1時間単位の行構成です。
+  if (minute < 9 * 60) return 9 + Math.floor((minute - 8 * 60) / 30);
+  if (minute < 18 * 60) return 11 + Math.floor((minute - 9 * 60) / 15);
+  return 47 + Math.floor((minute - 18 * 60) / 60);
 }
 
 function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRange[]): string {
@@ -253,10 +256,11 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
   if (!mergeBlock) throw new Error("日報テンプレートのセル結合情報を読み取れません。");
 
   const fields = [
-    { start: "C", end: "F" },
-    { start: "G", end: "J" },
-    { start: "N", end: "O" },
-    { start: "P", end: "T" },
+    { start: "G", end: "J" },  // 作業分類
+    { start: "K", end: "M" },  // 作業内容
+    { start: "N", end: "P" },  // 作業時間
+    { start: "R", end: "S" },  // 成果物
+    { start: "T", end: "Y" },  // 問題点と対策
   ];
   const remove = new Set<string>();
   const add: string[] = [];
@@ -275,16 +279,12 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
     .map((match) => match[1] as string)
     .filter((reference) => !remove.has(reference));
   // 一日の反省及び所感は、原紙右側の大きな記入欄を1つの結合セルとして使います。
-  if (!existing.includes("U9:AB35")) existing.push("U9:AB35");
-  // 原紙の作業内容・時間詳細は、39行目と41行目の1行ずつに6枠を配置します。
-  // 各枠は「番号」「作業名」「計 ○時間○分」を同じ行に収めます。
+  if (!existing.includes("Z9:AJ53")) existing.push("Z9:AJ53");
+  // 新しい原紙の作業内容・時間詳細は57行目・59行目に6枠あります。
   const workDetailMerges = [
-    "G39:I39", "J39:L39",
-    "G41:I41", "J41:L41",
-    "O39:Q39", "R39:T39",
-    "O41:Q41", "R41:T41",
-    "W39:Y39", "Z39:AB39",
-    "W41:Y41", "Z41:AB41",
+    "J57:L57", "J59:L59",
+    "S57:U57", "S59:U59",
+    "AB57:AF57", "AB59:AF59",
   ];
   const oldVerticalDetailMerges = new Set([
     "G39:I40", "G41:I42",
@@ -413,7 +413,7 @@ function applyTaskRowBoundaryBorders(
   const bottomRows = new Set(endRows);
   if (topRows.size === 0 && bottomRows.size === 0) return xml;
 
-  // C:T（作業分類～問題点と対策）のみ。U:ABの所感欄には線を伸ばしません。
+  // G:Y（作業分類～問題点と対策）のみ。Z:AJの所感欄には線を伸ばしません。
   return xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (cell) => {
     const reference = cell.match(/\br="([A-Z]+)(\d+)"/);
     if (!reference) return cell;
@@ -421,7 +421,7 @@ function applyTaskRowBoundaryBorders(
       (total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0
     );
     const rowNumber = Number(reference[2]);
-    if (columnNumber < 3 || columnNumber > 20) return cell;
+    if (columnNumber < 7 || columnNumber > 25) return cell;
 
     const hasTop = topRows.has(rowNumber);
     const hasBottom = bottomRows.has(rowNumber);
@@ -570,7 +570,7 @@ function addWatanabeTextStyles(
 
   // Reserve the underline font IDs before assigning the new title/header/body font IDs.
   const taskNameBases: Record<string, { baseStyleId: number; underlinedFontId: number }> = {};
-  for (const address of ["G39", "G41", "O39", "O41", "W39", "W41"]) {
+  for (const address of ["J57", "J59", "S57", "S59", "AB57", "AB59"]) {
     const baseStyleId = cellStyleId(dailySheetXml, address);
     taskNameBases[address] = {
       baseStyleId,
@@ -708,10 +708,10 @@ function addWatanabeTextStyles(
   const wrappedLeft = { horizontal: "left", vertical: "center", wrapText: "1" } as const;
   const wrappedTop = { horizontal: "left", vertical: "top", wrapText: "1" } as const;
   const dailyStyles = buildAssignments(dailySheetXml, (address, column, row) => {
-    if (address === "F2") return { fontId: fontIds.title, alignment: centered };
-    if (address === "X2") return { fontId: fontIds.name, alignment: centered };
-    if (address === "U9") return {
-      // 一日の反省及び所感は、作業内容と同じ8ptで表示します。
+    if (address === "I2") return { fontId: fontIds.title, alignment: centered };
+    if (address === "AC2") return { fontId: fontIds.name, alignment: centered };
+    if (address === "Z9") return {
+      // 一日の反省及び所感欄は8ptで折り返します。
       fontId: fontIds.body,
       alignment: { horizontal: "left", vertical: "top", wrapText: "1", indent: "0" },
     };
@@ -721,14 +721,14 @@ function addWatanabeTextStyles(
     if (row === 8) {
       return { fontId: fontIds.dailyColumnHeader, alignment: column === 1 ? centeredWrapped : centered };
     }
-    if (row >= 9 && row <= 35) {
+    if (row >= 9 && row <= 53) {
       if (column === 1) return { fontId: fontIds.time, alignment: { horizontal: "right", vertical: "center" } };
-      if (column >= 3 && column <= 6) return { fontId: fontIds.category, alignment: leftCentered };
-      if (column >= 7 && column <= 10) return { fontId: fontIds.body, alignment: wrappedLeft };
-      if (column >= 11 && column <= 12) return { fontId: fontIds.body, alignment: leftCentered };
-      if (column === 13) return { fontId: fontIds.body, alignment: centered };
-      if (column >= 14 && column <= 15) return { fontId: fontIds.body, alignment: wrappedLeft };
-      if (column >= 16 && column <= 20) return { fontId: fontIds.body, alignment: wrappedTop };
+      if (column >= 7 && column <= 10) return { fontId: fontIds.category, alignment: leftCentered };
+      if (column >= 11 && column <= 13) return { fontId: fontIds.body, alignment: wrappedLeft };
+      if (column >= 14 && column <= 16) return { fontId: fontIds.body, alignment: centered };
+      if (column === 17) return { fontId: fontIds.body, alignment: centered };
+      if (column >= 18 && column <= 19) return { fontId: fontIds.body, alignment: wrappedLeft };
+      if (column >= 20 && column <= 25) return { fontId: fontIds.body, alignment: wrappedTop };
     }
     return null;
   });
@@ -1001,9 +1001,7 @@ async function applyTemplate(
       let result = xml;
       if (sheetFile === "xl/worksheets/sheet2.xml") {
         result = applyCellStyleAssignments(result, stylePlan.planStyles);
-        // 業務計画書の既存印刷設定・列幅の調整は従来どおり維持します。
-        result = setColumnWidthPixels(result, 4, 123);
-        result = setPlanPrintToOneA4Page(result);
+        // 列幅・A4縦向き・余白・拡大縮小率は新しい原紙の設定を維持します。
       }
       if (sheetFile === "xl/worksheets/sheet1.xml") {
         result = applyCellStyleAssignments(result, stylePlan.dailyStyles);
@@ -1070,16 +1068,15 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
 } {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
-    W1: year, X1: "年",
-    Y1: month, Z1: "月",
-    AA1: day, AB1: "日",
-    X2: userName,
-    A35: "24:00",
+    AD1: year,
+    AF1: month,
+    AI1: day,
+    AC2: userName,
   };
 
-  // 原紙の日報欄は08:00～18:00が30分ごと、18:00～24:00が1時間ごとの構成です。
-  // 所感はU9:AB35の結合セル1つに全文を出力し、折り返して左上から表示します。
-  cells.U9 = input.reflection || "";
+  // 新しい原紙の日報欄は08:00〜09:00が30分ごと、09:00〜18:00が15分ごと、
+  // 18:00〜24:00が1時間ごとの構成です。所感はZ9:AJ53へ出力します。
+  cells.Z9 = input.reflection || "";
 
   type Placement = {
     item: DailyReportInput["items"][number];
@@ -1164,12 +1161,12 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     const issues = rowItems.map(({ placement }) => placement.item.issueAndAction).filter(Boolean);
 
     // 同じ原紙時間枠に複数作業が入る場合は、既存セル内で改行して表示します。
-    cells["C" + row] = categories.join("\n");
-    cells["G" + row] = contents.join("\n");
-    cells["K" + row] = durations.join("\n");
-    cells["M" + row] = completionMarks.join("\n");
-    cells["N" + row] = deliverables.join("\n");
-    cells["P" + row] = issues.join("\n");
+    cells["G" + row] = categories.join("\n");
+    cells["K" + row] = contents.join("\n");
+    cells["N" + row] = durations.join("\n");
+    cells["Q" + row] = completionMarks.join("\n");
+    cells["R" + row] = deliverables.join("\n");
+    cells["T" + row] = issues.join("\n");
 
     rowItems.forEach(({ placement, index }) => {
       if (!overlappingItems.has(index) && placement.range.endRow > placement.range.startRow) {
@@ -1180,25 +1177,21 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
 
   // 原紙下部の「作業内容・時間詳細」6枠には、開始時刻の早い順で作業を記載します。
   const detailSlots = [
-    { text: "G39", total: "J39", clear: ["K39", "L39"] },
-    { text: "G41", total: "J41", clear: ["K41", "L41"] },
-    { text: "O39", total: "R39", clear: ["S39", "T39"] },
-    { text: "O41", total: "R41", clear: ["S41", "T41"] },
-    { text: "W39", total: "Z39", clear: ["AA39", "AB39"] },
-    { text: "W41", total: "Z41", clear: ["AA41", "AB41"] },
+    { text: "J57", hours: "M57", minutes: "O57" },
+    { text: "J59", hours: "M59", minutes: "O59" },
+    { text: "S57", hours: "V57", minutes: "X57" },
+    { text: "S59", hours: "V59", minutes: "X59" },
+    { text: "AB57", hours: "AG57", minutes: "AI57" },
+    { text: "AB59", hours: "AG59", minutes: "AI59" },
   ] as const;
 
   placements.slice(0, detailSlots.length).forEach((placement, index) => {
     const slot = detailSlots[index];
     const item = placement.item;
-    // 番号・作業名・合計時間を同じ行に横並びで表示します。
     cells[slot.text] = item.content.trim() || item.category;
-
     const [hours, minutes] = splitMinutes(placement.durationMinutes);
-    cells[slot.total] = "計 " + hours + "時間 " + minutes + "分";
-    slot.clear.forEach((address) => {
-      cells[address] = "";
-    });
+    cells[slot.hours] = hours;
+    cells[slot.minutes] = minutes;
   });
 
   const summary = calculateSummary(input.items, input.lateEarlyOutMinutes);
@@ -1208,11 +1201,11 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   // 原紙の37行目では、数値欄が単位ラベルの1列左に配置されています。
   // 数値を単位ラベルと同じ行に置き、原紙の並び「数値・時間／数値・分」を維持します。
   Object.assign(cells, {
-    C37: workHours, E37: workMinutes,
-    I37: earlyHours, K37: earlyMinutes,
-    Q37: input.lateEarlyOutMinutes,
-    U37: netHours, W37: netMinutes,
-    AA37: summary.idleMinutes,
+    H55: workHours, J55: workMinutes,
+    M55: earlyHours, O55: earlyMinutes,
+    U55: input.lateEarlyOutMinutes,
+    Z55: netHours, AB55: netMinutes,
+    AI55: summary.idleMinutes,
   });
 
   return {
