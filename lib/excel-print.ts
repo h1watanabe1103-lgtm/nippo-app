@@ -711,7 +711,8 @@ function addWatanabeTextStyles(
     if (address === "F2") return { fontId: fontIds.title, alignment: centered };
     if (address === "X2") return { fontId: fontIds.name, alignment: centered };
     if (address === "U9") return {
-      fontId: fontIds.header,
+      // 一日の反省及び所感は、作業内容と同じ8ptで表示します。
+      fontId: fontIds.body,
       alignment: { horizontal: "left", vertical: "top", wrapText: "1", indent: "0" },
     };
     if (row === 1 && column >= 21 && column <= 28) {
