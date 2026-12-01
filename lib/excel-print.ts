@@ -715,7 +715,7 @@ function addWatanabeTextStyles(
       fontId: fontIds.body,
       alignment: { horizontal: "left", vertical: "top", wrapText: "1", indent: "0" },
     };
-    if (row === 1 && column >= 21 && column <= 28) {
+    if (row === 1 && column >= 26 && column <= 36) {
       return { fontId: fontIds.category, alignment: centered };
     }
     if (row === 8) {
