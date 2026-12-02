@@ -316,83 +316,6 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
   return xml.replace(mergeBlock[0], replacement);
 }
 
-function addTaskRowBoundaryBorderStyles(xml: string): { xml: string; baseStyleCount: number } {
-  const xfsBlock = xml.match(/<cellXfs\b([^>]*)>/);
-  if (!xfsBlock) throw new Error("Excelテンプレートのセル書式を読み取れません。");
-  const baseStyleCount = Number(xfsBlock[1].match(/\bcount="(\d+)"/)?.[1] ?? "0");
-  return { xml, baseStyleCount };
-}
-
-function applyTaskRowBoundaryBorders(
-  xml: string,
-  _startRows: number[],
-  _endRows: number[],
-  _baseStyleCount: number
-): string {
-  // 印刷原紙にない区切り罫線は追加せず、原紙の罫線をそのまま使用します。
-  return xml;
-}
-
-interface ExcelTextStylePlan {
-  xml: string;
-  dailyStyles: Record<string, number>;
-  planStyles: Record<string, number>;
-  taskNameStyles: Record<string, number>;
-  baseStyleCount: number;
-}
-
-interface TextAlignment {
-  horizontal?: "left" | "center" | "right";
-  vertical?: "top" | "center" | "bottom";
-  wrapText?: "0" | "1";
-  indent?: "0" | "1" | "2";
-}
-
-function applyCellStyleAssignments(xml: string, assignments: Record<string, number>): string {
-  return xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (cell) => {
-    const address = cell.match(/\br="([A-Z]+\d+)"/)?.[1];
-    const style = address ? assignments[address] : undefined;
-    if (style === undefined) return cell;
-    if (/\bs="\d+"/.test(cell)) return cell.replace(/\bs="\d+"/, 's="' + style + '"');
-    return cell.replace(/^<c\b/, '<c s="' + style + '"');
-  });
-}
-
-function addWatanabeTextStyles(
-  xml: string,
-  _dailySheetXml: string,
-  _planSheetXml: string
-): ExcelTextStylePlan {
-  const xfsBlock = xml.match(/<cellXfs\b([^>]*)>/);
-  if (!xfsBlock) throw new Error("Excelテンプレートのセル書式を読み取れません。");
-  const baseStyleCount = Number(xfsBlock[1].match(/\bcount="(\d+)"/)?.[1] ?? "0");
-  // TextAlignment は従来のスタイル変換型との互換性を保つため参照します。
-  const templateAlignment: TextAlignment = {};
-  void templateAlignment;
-
-  // フォントサイズ・フォント名・配置・折り返しを原紙から変更しません。
-  return {
-    xml,
-    dailyStyles: {},
-    planStyles: {},
-    taskNameStyles: {},
-    baseStyleCount,
-  };
-}
-
-function addDailyReportStyles(
-  xml: string,
-  dailySheetXml: string,
-  planSheetXml: string
-): ExcelTextStylePlan {
-  const withText = addWatanabeTextStyles(xml, dailySheetXml, planSheetXml);
-  const withBoundaryStyles = addTaskRowBoundaryBorderStyles(withText.xml);
-  return {
-    ...withText,
-    xml: withBoundaryStyles.xml,
-    baseStyleCount: withBoundaryStyles.baseStyleCount,
-  };
-}
 function setSheetTabSelected(xml: string, selected: boolean): string {
   const view = xml.match(/<sheetView\b[^>]*>/);
   if (!view) throw new Error("Excelシートの表示設定を読み取れません。");
@@ -422,38 +345,17 @@ async function applyTemplate(
   sheetUpdates: Record<string, Record<string, CellValue>>,
   options?: {
     dailyActivityRanges?: DailyActivityRange[];
-    dailyTaskStartRows?: number[];
-    dailyTaskEndRows?: number[];
     activeTab?: 0 | 1;
   }
 ): Promise<Buffer> {
   const source = await readFile(TEMPLATE_PATH);
-  const templateDailyXml = readZipEntryText(source, "xl/worksheets/sheet1.xml");
-  const templatePlanXml = readZipEntryText(source, "xl/worksheets/sheet2.xml");
-  const stylePlan = addDailyReportStyles(
-    readZipEntryText(source, "xl/styles.xml"),
-    templateDailyXml,
-    templatePlanXml
-  );
   const updates = new Map<string, (xml: string) => string>();
 
   for (const [sheetFile, values] of Object.entries(sheetUpdates)) {
     updates.set(sheetFile, (xml) => {
       let result = xml;
-      if (sheetFile === "xl/worksheets/sheet2.xml") {
-        result = applyCellStyleAssignments(result, stylePlan.planStyles);
-        // 列幅・A4縦向き・余白・拡大縮小率は新しい原紙の設定を維持します。
-      }
       if (sheetFile === "xl/worksheets/sheet1.xml") {
-        result = applyCellStyleAssignments(result, stylePlan.dailyStyles);
         result = updateDailyActivityMerges(result, options?.dailyActivityRanges ?? []);
-        result = applyCellStyleAssignments(result, stylePlan.taskNameStyles);
-        result = applyTaskRowBoundaryBorders(
-          result,
-          options?.dailyTaskStartRows ?? [],
-          options?.dailyTaskEndRows ?? [],
-          stylePlan.baseStyleCount
-        );
       }
       for (const [address, value] of Object.entries(values)) {
         result = patchCell(result, address, value);
@@ -462,10 +364,7 @@ async function applyTemplate(
     });
   }
 
-  // Keep the template's worksheets, dimensions, merges, and page definitions.
-  // Only append derived fonts/styles for output text and dynamic task separators.
-  updates.set("xl/styles.xml", () => stylePlan.xml);
-
+  // xl/styles.xml and all worksheet cell styles remain exactly as defined by the template.
   if (options?.activeTab !== undefined) {
     const existingWorkbookUpdate = updates.get("xl/workbook.xml");
     updates.set("xl/workbook.xml", (xml) => setWorkbookActiveTab(
@@ -504,8 +403,6 @@ function dateParts(date: string) {
 function buildDailyReportCells(input: DailyReportInput, userName: string): {
   cells: Record<string, CellValue>;
   activityRanges: DailyActivityRange[];
-  taskStartRows: number[];
-  taskEndRows: number[];
 } {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
@@ -573,15 +470,6 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   });
 
   const activityRanges: DailyActivityRange[] = [];
-  // すべての作業の開始行に上線、終了行に下線を付けます。
-  // 同じ行から始まる作業は1本の線にまとめ、作業欄（C:T）だけに適用します。
-  const taskStartRows = [...new Set(
-    placements.map((placement) => placement.range.startRow)
-  )].sort((a, b) => a - b);
-  const taskEndRows = [...new Set(
-    placements.map((placement) => placement.range.endRow)
-  )].sort((a, b) => a - b);
-
   for (const [row, rowItems] of placementsByRow) {
     const categories = rowItems.map(({ placement }) => placement.item.category).filter(Boolean);
     const contents = rowItems.map(({ placement }) => placement.item.content).filter(Boolean);
@@ -653,8 +541,6 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   return {
     cells,
     activityRanges,
-    taskStartRows,
-    taskEndRows,
   };
 }
 export async function createDailyReportExcel(input: DailyReportInput, userName: string): Promise<Buffer> {
@@ -663,8 +549,6 @@ export async function createDailyReportExcel(input: DailyReportInput, userName: 
     { "xl/worksheets/sheet1.xml": daily.cells },
     {
       dailyActivityRanges: daily.activityRanges,
-      dailyTaskStartRows: daily.taskStartRows,
-      dailyTaskEndRows: daily.taskEndRows,
       activeTab: 0,
     }
   );
@@ -706,8 +590,6 @@ export async function createBusinessPlanExcel(
     sheetUpdates["xl/worksheets/sheet1.xml"] = daily.cells;
     return applyTemplate(sheetUpdates, {
       dailyActivityRanges: daily.activityRanges,
-      dailyTaskStartRows: daily.taskStartRows,
-      dailyTaskEndRows: daily.taskEndRows,
       activeTab,
     });
   }
