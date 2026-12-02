@@ -66,6 +66,8 @@ export async function getDb(): Promise<Database> {
       submit_date TEXT,
       reflection TEXT DEFAULT '',
       late_early_out_minutes INTEGER NOT NULL DEFAULT 0,
+      early_minutes INTEGER NOT NULL DEFAULT 0,
+      overtime_minutes INTEGER NOT NULL DEFAULT 0,
       report_status TEXT NOT NULL DEFAULT 'draft',
       plan_status TEXT NOT NULL DEFAULT 'draft',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -105,6 +107,14 @@ export async function getDb(): Promise<Database> {
   const columnNames = new Set(dailyReportColumns.map((row) => String(row[1])));
   let schemaChanged = false;
 
+  if (!columnNames.has("early_minutes")) {
+    database.run("ALTER TABLE daily_reports ADD COLUMN early_minutes INTEGER NOT NULL DEFAULT 0");
+    schemaChanged = true;
+  }
+  if (!columnNames.has("overtime_minutes")) {
+    database.run("ALTER TABLE daily_reports ADD COLUMN overtime_minutes INTEGER NOT NULL DEFAULT 0");
+    schemaChanged = true;
+  }
   if (!columnNames.has("proposal_count")) {
     database.run("ALTER TABLE daily_reports ADD COLUMN proposal_count INTEGER NOT NULL DEFAULT 0");
     schemaChanged = true;
