@@ -1024,8 +1024,14 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     cells[slot.minutes] = minutes;
   });
 
-  const summary = calculateSummary(input.items, input.lateEarlyOutMinutes);
+  const summary = calculateSummary(
+    input.items,
+    input.earlyMinutes,
+    input.overtimeMinutes,
+    input.lateEarlyOutMinutes
+  );
   const [workHours, workMinutes] = splitMinutes(summary.workMinutes);
+  // 原紙の下部には早出・残業の合計欄が1つあるため、入力値の合計を出力します。
   const [earlyHours, earlyMinutes] = splitMinutes(summary.earlyOvertimeMinutes);
   const [netHours, netMinutes] = splitMinutes(summary.netWorkMinutes);
   // 原紙の37行目では、数値欄が単位ラベルの1列左に配置されています。
