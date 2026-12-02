@@ -316,6 +316,145 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
   return xml.replace(mergeBlock[0], replacement);
 }
 
+function addTaskRowBoundaryBorderStyles(xml: string): { xml: string; baseStyleCount: number } {
+  const bordersBlock = xml.match(/<borders\b([^>]*)>([\s\S]*?)<\/borders>/);
+  const xfsBlock = xml.match(/<cellXfs\b([^>]*)>([\s\S]*?)<\/cellXfs>/);
+  if (!bordersBlock || !xfsBlock) throw new Error("Excelテンプレートの罫線・セル書式を読み取れません。");
+
+  const borderCount = Number(bordersBlock[1].match(/\bcount="(\d+)"/)?.[1] ?? "0");
+  const styleCount = Number(xfsBlock[1].match(/\bcount="(\d+)"/)?.[1] ?? "0");
+  if (borderCount < 1 || styleCount < 1) {
+    throw new Error("Excelテンプレートの罫線・セル書式数を読み取れません。");
+  }
+
+  const originalBorders = Array.from(bordersBlock[2].matchAll(/<border\b[\s\S]*?<\/border>/g))
+    .map((match) => match[0]);
+  const originalStyles = Array.from(xfsBlock[2].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g))
+    .map((match) => match[0]);
+  if (originalBorders.length !== borderCount || originalStyles.length !== styleCount) {
+    throw new Error("Excelテンプレートの罫線・セル書式の定義数が一致しません。");
+  }
+
+  const protectedLineStyles = new Set([
+    "medium", "thick", "double", "mediumDashed", "mediumDashDot",
+    "mediumDashDotDot", "slantDashDot",
+  ]);
+
+  const withHairline = (border: string, edge: "top" | "bottom"): string => {
+    const edgeRegex = new RegExp(
+      "<" + edge + "\\b[^>]*(?:>[\\s\\S]*?<\\/" + edge + ">|\\/>)"
+    );
+    const existing = border.match(edgeRegex);
+    const line = '<' + edge + ' style="hair"><color rgb="FF000000"/></' + edge + '>';
+
+    if (existing) {
+      const existingStyle = existing[0].match(/\bstyle="([^"]+)"/)?.[1];
+      // 外枠などの中太線・二重線はテンプレートの基本罫線として残します。
+      if (existingStyle && protectedLineStyles.has(existingStyle)) return border;
+      return border.replace(existing[0], line);
+    }
+
+    if (edge === "top") {
+      const right = border.match(/<right\b[^>]*?(?:\/>|>[\s\S]*?<\/right>)/);
+      if (right) return border.replace(right[0], right[0] + line);
+      const bottom = border.match(/<bottom\b[^>]*?(?:\/>|>[\s\S]*?<\/bottom>)/);
+      if (bottom) return border.replace(bottom[0], line + bottom[0]);
+      const diagonal = border.match(/<diagonal\b[^>]*?(?:\/>|>[\s\S]*?<\/diagonal>)/);
+      if (diagonal) return border.replace(diagonal[0], line + diagonal[0]);
+      return border.replace("</border>", line + "</border>");
+    }
+
+    const diagonal = border.match(/<diagonal\b[^>]*?(?:\/>|>[\s\S]*?<\/diagonal>)/);
+    if (diagonal) return border.replace(diagonal[0], line + diagonal[0]);
+    return border.replace("</border>", line + "</border>");
+  };
+
+  // Watanabe reference uses black hairline task separators. Every other border
+  // side is copied from the template; only the targeted top/bottom edge changes.
+  const bottomBorders = originalBorders.map((border) => withHairline(border, "bottom"));
+  const topBorders = originalBorders.map((border) => withHairline(border, "top"));
+  const topBottomBorders = originalBorders.map((border) =>
+    withHairline(withHairline(border, "top"), "bottom")
+  );
+  const allBorders = [...originalBorders, ...bottomBorders, ...topBorders, ...topBottomBorders];
+  const updatedBorders = "<borders" +
+    bordersBlock[1].replace(/\bcount="\d+"/, 'count="' + allBorders.length + '"') +
+    ">" + allBorders.join("") + "</borders>";
+
+  const cloneStyles = (borderOffset: number): string[] => originalStyles.map((style) => {
+    const existing = style.match(/\bborderId="(\d+)"/);
+    const oldBorderId = Number(existing?.[1] ?? "0");
+    if (oldBorderId >= borderCount) {
+      throw new Error("ExcelテンプレートのborderIdが範囲外です。");
+    }
+    const newBorderId = borderOffset + oldBorderId;
+    if (existing) return style.replace(/\bborderId="\d+"/, 'borderId="' + newBorderId + '"');
+    if (style.endsWith("/>")) {
+      return style.replace(/\s*\/>$/, ' borderId="' + newBorderId + '"/>');
+    }
+    return style.replace("<xf", '<xf borderId="' + newBorderId + '"');
+  });
+
+  const bottomStyles = cloneStyles(borderCount);
+  const topStyles = cloneStyles(borderCount * 2);
+  const topBottomStyles = cloneStyles(borderCount * 3);
+  for (const style of [...bottomStyles, ...topStyles, ...topBottomStyles]) {
+    if ((style.match(/\bborderId=/g) ?? []).length !== 1) {
+      throw new Error("作業区切り線のセル書式でborderIdが重複しています。");
+    }
+  }
+
+  const addedStyles = [...bottomStyles, ...topStyles, ...topBottomStyles];
+  const updatedXfs = "<cellXfs" +
+    xfsBlock[1].replace(/\bcount="\d+"/, 'count="' + (styleCount + addedStyles.length) + '"') +
+    ">" + xfsBlock[2] + addedStyles.join("") + "</cellXfs>";
+
+  return {
+    xml: xml.replace(bordersBlock[0], updatedBorders).replace(xfsBlock[0], updatedXfs),
+    baseStyleCount: styleCount,
+  };
+}
+
+function applyTaskRowBoundaryBorders(
+  xml: string,
+  startRows: number[],
+  endRows: number[],
+  baseStyleCount: number
+): string {
+  const topRows = new Set(startRows);
+  const bottomRows = new Set(endRows);
+  if (topRows.size === 0 && bottomRows.size === 0) return xml;
+
+  // G:Y（作業分類～問題点と対策）のみ。Z:AJの所感欄には線を伸ばしません。
+  return xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (cell) => {
+    const reference = cell.match(/\br="([A-Z]+)(\d+)"/);
+    if (!reference) return cell;
+    const columnNumber = reference[1].split("").reduce(
+      (total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0
+    );
+    const rowNumber = Number(reference[2]);
+    if (columnNumber < 7 || columnNumber > 25) return cell;
+
+    const hasTop = topRows.has(rowNumber);
+    const hasBottom = bottomRows.has(rowNumber);
+    if (!hasTop && !hasBottom) return cell;
+
+    const oldStyle = Number(cell.match(/\bs="(\d+)"/)?.[1] ?? "0");
+    if (oldStyle >= baseStyleCount) {
+      throw new Error("作業区切り線の元セル書式が範囲外です: " + oldStyle);
+    }
+    const offset = hasTop && hasBottom
+      ? baseStyleCount * 3
+      : hasTop
+        ? baseStyleCount * 2
+        : baseStyleCount;
+    const newStyle = offset + oldStyle;
+    if (/\bs="\d+"/.test(cell)) return cell.replace(/\bs="\d+"/, 's="' + newStyle + '"');
+    return cell.replace(/^<c\b/, '<c s="' + newStyle + '"');
+  });
+}
+
+
 function setSheetTabSelected(xml: string, selected: boolean): string {
   const view = xml.match(/<sheetView\b[^>]*>/);
   if (!view) throw new Error("Excelシートの表示設定を読み取れません。");
@@ -345,10 +484,18 @@ async function applyTemplate(
   sheetUpdates: Record<string, Record<string, CellValue>>,
   options?: {
     dailyActivityRanges?: DailyActivityRange[];
+    dailyTaskStartRows?: number[];
+    dailyTaskEndRows?: number[];
     activeTab?: 0 | 1;
   }
 ): Promise<Buffer> {
   const source = await readFile(TEMPLATE_PATH);
+  const hasTaskBoundaries = Boolean(
+    options?.dailyTaskStartRows?.length || options?.dailyTaskEndRows?.length
+  );
+  const boundaryStyles = hasTaskBoundaries
+    ? addTaskRowBoundaryBorderStyles(readZipEntryText(source, "xl/styles.xml"))
+    : null;
   const updates = new Map<string, (xml: string) => string>();
 
   for (const [sheetFile, values] of Object.entries(sheetUpdates)) {
@@ -356,6 +503,14 @@ async function applyTemplate(
       let result = xml;
       if (sheetFile === "xl/worksheets/sheet1.xml") {
         result = updateDailyActivityMerges(result, options?.dailyActivityRanges ?? []);
+        if (boundaryStyles) {
+          result = applyTaskRowBoundaryBorders(
+            result,
+            options?.dailyTaskStartRows ?? [],
+            options?.dailyTaskEndRows ?? [],
+            boundaryStyles.baseStyleCount
+          );
+        }
       }
       for (const [address, value] of Object.entries(values)) {
         result = patchCell(result, address, value);
@@ -364,7 +519,10 @@ async function applyTemplate(
     });
   }
 
-  // xl/styles.xml and all worksheet cell styles remain exactly as defined by the template.
+  // Only the requested task-boundary border variants are appended; every other template style remains unchanged.
+  if (boundaryStyles) {
+    updates.set("xl/styles.xml", () => boundaryStyles.xml);
+  }
   if (options?.activeTab !== undefined) {
     const existingWorkbookUpdate = updates.get("xl/workbook.xml");
     updates.set("xl/workbook.xml", (xml) => setWorkbookActiveTab(
@@ -403,6 +561,8 @@ function dateParts(date: string) {
 function buildDailyReportCells(input: DailyReportInput, userName: string): {
   cells: Record<string, CellValue>;
   activityRanges: DailyActivityRange[];
+  taskStartRows: number[];
+  taskEndRows: number[];
 } {
   const { year, month, day } = dateParts(input.targetDate);
   const cells: Record<string, CellValue> = {
@@ -470,6 +630,14 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   });
 
   const activityRanges: DailyActivityRange[] = [];
+  // 各作業の開始時刻・終了時刻に合わせて、作業欄の区切り線を引く行を記録します。
+  const taskStartRows = [...new Set(
+    placements.map((placement) => placement.range.startRow)
+  )].sort((a, b) => a - b);
+  const taskEndRows = [...new Set(
+    placements.map((placement) => placement.range.endRow)
+  )].sort((a, b) => a - b);
+
   for (const [row, rowItems] of placementsByRow) {
     const categories = rowItems.map(({ placement }) => placement.item.category).filter(Boolean);
     const contents = rowItems.map(({ placement }) => placement.item.content).filter(Boolean);
@@ -541,6 +709,8 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   return {
     cells,
     activityRanges,
+    taskStartRows,
+    taskEndRows,
   };
 }
 export async function createDailyReportExcel(input: DailyReportInput, userName: string): Promise<Buffer> {
@@ -549,6 +719,8 @@ export async function createDailyReportExcel(input: DailyReportInput, userName: 
     { "xl/worksheets/sheet1.xml": daily.cells },
     {
       dailyActivityRanges: daily.activityRanges,
+      dailyTaskStartRows: daily.taskStartRows,
+      dailyTaskEndRows: daily.taskEndRows,
       activeTab: 0,
     }
   );
@@ -590,6 +762,8 @@ export async function createBusinessPlanExcel(
     sheetUpdates["xl/worksheets/sheet1.xml"] = daily.cells;
     return applyTemplate(sheetUpdates, {
       dailyActivityRanges: daily.activityRanges,
+      dailyTaskStartRows: daily.taskStartRows,
+      dailyTaskEndRows: daily.taskEndRows,
       activeTab,
     });
   }
