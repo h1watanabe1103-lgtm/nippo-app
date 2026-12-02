@@ -277,7 +277,16 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
 
   const existing = Array.from(mergeBlock[0].matchAll(/<mergeCell ref="([^"]+)"\s*\/>/g))
     .map((match) => match[1] as string)
-    .filter((reference) => !remove.has(reference));
+    .filter((reference) => !remove.has(reference))
+    .filter((reference) => {
+      const statusRange = reference.match(/^Q(\d+):Q(\d+)$/);
+      if (!statusRange) return true;
+      const existingStart = Number(statusRange[1]);
+      const existingEnd = Number(statusRange[2]);
+      return !activityRanges.some((range) =>
+        existingStart <= range.endRow && existingEnd >= range.startRow
+      );
+    });
   // 一日の反省及び所感は、原紙右側の大きな記入欄を1つの結合セルとして使います。
   if (!existing.includes("Z9:AJ53")) existing.push("Z9:AJ53");
   // 新しい原紙の作業内容・時間詳細は57行目・59行目に6枠あります。
@@ -297,7 +306,10 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
   for (const range of workDetailMerges) {
     if (!existing.includes(range)) existing.push(range);
   }
-  const merged = [...existing, ...add];
+  const statusMerges = activityRanges
+    .filter((range) => range.endRow > range.startRow)
+    .map((range) => "Q" + range.startRow + ":Q" + range.endRow);
+  const merged = [...existing, ...add, ...statusMerges.filter((range) => !existing.includes(range))];
   const replacement = '<mergeCells count="' + merged.length + '">' +
     merged.map((reference) => '<mergeCell ref="' + reference + '"/>').join("") +
     "</mergeCells>";
@@ -526,35 +538,7 @@ function addWatanabeTextStyles(
     return font;
   };
 
-  // Build underline fonts from the actual font IDs used by the template detail cells.
-  // This avoids relying on font IDs from an older version of print-template.xlsx.
-  const addedFontDefinitions: string[] = [];
-  const underlineFontIds = new Map<number, number>();
-  const getUnderlineFontId = (baseFontId: number): number => {
-    const cached = underlineFontIds.get(baseFontId);
-    if (cached !== undefined) return cached;
-    const baseFont = originalFonts[baseFontId];
-    if (!baseFont) throw new Error("作業名セルの元フォントが範囲外です: " + baseFontId);
-    if (/<u(?:\s|\/|>)/.test(baseFont)) {
-      underlineFontIds.set(baseFontId, baseFontId);
-      return baseFontId;
-    }
-
-    let underlined = baseFont;
-    const selfClosingSize = underlined.match(/<sz\b[^>]*\/>/);
-    if (selfClosingSize) {
-      underlined = underlined.replace(selfClosingSize[0], selfClosingSize[0] + "<u/>");
-    } else if (/<\/sz>/.test(underlined)) {
-      underlined = underlined.replace("</sz>", "</sz><u/>");
-    } else {
-      throw new Error("作業名セルのフォントサイズ要素を読み取れません。");
-    }
-    const newFontId = fontCount + addedFontDefinitions.length;
-    addedFontDefinitions.push(underlined);
-    underlineFontIds.set(baseFontId, newFontId);
-    return newFontId;
-  };
-
+  // 作業内容・時間詳細の文字には下線を付けず、テンプレートの元フォントを使用します。
   const cellStyleId = (sheetXml: string, address: string): number => {
     const cell = (sheetXml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? [])
       .find((item) => item.match(/\br="([^"]+)"/)?.[1] === address);
@@ -568,24 +552,23 @@ function addWatanabeTextStyles(
     return Number(style.match(/\bfontId="(\d+)"/)?.[1] ?? "0");
   };
 
-  // Reserve the underline font IDs before assigning the new title/header/body font IDs.
-  const taskNameBases: Record<string, { baseStyleId: number; underlinedFontId: number }> = {};
+  const taskNameBases: Record<string, { baseStyleId: number; fontId: number }> = {};
   for (const address of ["J57", "J59", "S57", "S59", "AB57", "AB59"]) {
     const baseStyleId = cellStyleId(dailySheetXml, address);
     taskNameBases[address] = {
       baseStyleId,
-      underlinedFontId: getUnderlineFontId(styleFontId(baseStyleId)),
+      fontId: styleFontId(baseStyleId),
     };
   }
 
   const fontIds = {
-    title: fontCount + addedFontDefinitions.length,
-    header: fontCount + addedFontDefinitions.length + 1,
-    body: fontCount + addedFontDefinitions.length + 2,
-    time: fontCount + addedFontDefinitions.length + 3,
-    category: fontCount + addedFontDefinitions.length + 4,
-    name: fontCount + addedFontDefinitions.length + 5,
-    dailyColumnHeader: fontCount + addedFontDefinitions.length + 6,
+    title: fontCount,
+    header: fontCount + 1,
+    body: fontCount + 2,
+    time: fontCount + 3,
+    category: fontCount + 4,
+    name: fontCount + 5,
+    dailyColumnHeader: fontCount + 6,
   };
   const newFonts = [
     makeFont("20", "ＭＳ Ｐゴシック"),
@@ -596,7 +579,7 @@ function addWatanabeTextStyles(
     makeFont("11", "ＭＳ Ｐゴシック"),
     makeFont("9", "ＭＳ Ｐゴシック"),
   ];
-  const allNewFonts = [...addedFontDefinitions, ...newFonts];
+  const allNewFonts = newFonts;
   const updatedFonts = "<fonts" +
     fontsBlock[1].replace(/\bcount="\d+"/, 'count="' + (fontCount + allNewFonts.length) + '"') +
     ">" + fontsBlock[2] + allNewFonts.join("") + "</fonts>";
@@ -676,7 +659,7 @@ function addWatanabeTextStyles(
   for (const [address, base] of Object.entries(taskNameBases)) {
     taskNameStyles[address] = createTextStyle(
       base.baseStyleId,
-      base.underlinedFontId,
+      base.fontId,
       { horizontal: "left", vertical: "center" }
     );
   }
@@ -881,7 +864,7 @@ function splitMinutes(value: number): [number, number] {
 
 function formatClockDuration(value: number): string {
   const [hours, minutes] = splitMinutes(value);
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+  return `${hours}:${String(minutes).padStart(2, "0")}`;
 }
 
 function dateParts(date: string) {
@@ -974,17 +957,12 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   for (const [row, rowItems] of placementsByRow) {
     const categories = rowItems.map(({ placement }) => placement.item.category).filter(Boolean);
     const contents = rowItems.map(({ placement }) => placement.item.content).filter(Boolean);
-    const durations = rowItems.map(({ placement }) => {
-      const [hours, minutes] = splitMinutes(placement.durationMinutes);
-      return hours
-        ? hours + "時間" + (minutes ? minutes + "分" : "")
-        : minutes + "分";
-    });
-    const deliverables = rowItems.map(({ placement }) => {
-      const status = placement.item.isCompleted ? "完了" : "未完了";
-      const description = placement.item.deliverable.trim();
-      return `${formatClockDuration(placement.durationMinutes)} (${status})${description ? ` ${description}` : ""}`;
-    });
+    const durations = rowItems.map(({ placement }) =>
+      formatClockDuration(placement.durationMinutes)
+    );
+    const deliverables = rowItems
+      .map(({ placement }) => placement.item.deliverable.trim())
+      .filter(Boolean);
     const completionMarks = rowItems.map(({ placement }) =>
       placement.item.isCompleted ? "完" : "未"
     );
