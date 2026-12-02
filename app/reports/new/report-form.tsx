@@ -76,6 +76,8 @@ export default function DailyReportForm({
     targetDate: initialDate ?? today(),
     userId: initialUserId ?? users[0]?.id ?? 0,
     reflection: "",
+    earlyMinutes: 0,
+    overtimeMinutes: 0,
     lateEarlyOutMinutes: 0,
     items: [newRow()],
   }));
@@ -105,6 +107,8 @@ export default function DailyReportForm({
           error?: string;
           report?: {
             reflection: string;
+            earlyMinutes: number;
+            overtimeMinutes: number;
             lateEarlyOutMinutes: number;
             items: WorkRow[];
           } | null;
@@ -124,6 +128,8 @@ export default function DailyReportForm({
             return {
               ...current,
               reflection: report.reflection,
+              earlyMinutes: Number(report.earlyMinutes ?? 0),
+              overtimeMinutes: Number(report.overtimeMinutes ?? 0),
               lateEarlyOutMinutes: Number(report.lateEarlyOutMinutes),
               items: report.items.length > 0 ? report.items : [newRow()],
             };
@@ -148,8 +154,13 @@ export default function DailyReportForm({
   }, [lookupDate, form.userId, copyFrom]);
 
   const summary = useMemo(
-    () => calculateSummary(form.items, form.lateEarlyOutMinutes),
-    [form.items, form.lateEarlyOutMinutes]
+    () => calculateSummary(
+      form.items,
+      form.earlyMinutes,
+      form.overtimeMinutes,
+      form.lateEarlyOutMinutes
+    ),
+    [form.items, form.earlyMinutes, form.overtimeMinutes, form.lateEarlyOutMinutes]
   );
   const printRows = Array.from(
     { length: Math.max(27, form.items.length) },
@@ -179,6 +190,8 @@ export default function DailyReportForm({
           ...current,
           targetDate,
           reflection: "",
+          earlyMinutes: 0,
+          overtimeMinutes: 0,
           lateEarlyOutMinutes: 0,
           items: [newRow()],
         }
@@ -193,6 +206,8 @@ export default function DailyReportForm({
       ...current,
       userId,
       reflection: "",
+      earlyMinutes: 0,
+      overtimeMinutes: 0,
       lateEarlyOutMinutes: 0,
       items: [newRow()],
     }));
@@ -389,18 +404,29 @@ export default function DailyReportForm({
               <h2 className="mb-3 font-semibold">時間集計</h2>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Summary label="作業時間計" value={formatMinutes(summary.workMinutes)} />
-                <Summary label="早・残時間" value={formatMinutes(summary.earlyOvertimeMinutes)}
-                  detail={`早出 ${formatMinutes(summary.earlyMinutes)} / 残業 ${formatMinutes(summary.overtimeMinutes)}`} />
+                <Summary label="早出・残業時間計" value={formatMinutes(summary.earlyOvertimeMinutes)} />
                 <Summary label="作業正味時間" value={formatMinutes(summary.netWorkMinutes)} />
                 <Summary label="アイドル時間" value={formatMinutes(summary.idleMinutes)} />
               </div>
-              <label className="mt-4 block text-sm">遅・早・外時間（分）
-                <input type="number" min="0" step="15" value={form.lateEarlyOutMinutes}
-                  onChange={(e) => updateField("lateEarlyOutMinutes", Math.max(0, Number(e.target.value) || 0))}
-                  className="mt-1 block w-full rounded border p-2" />
-              </label>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm">早出時間（分・15分単位）
+                  <input type="number" min="0" step="15" value={form.earlyMinutes}
+                    onChange={(e) => updateField("earlyMinutes", Math.max(0, Number(e.target.value) || 0))}
+                    className="mt-1 block w-full rounded border p-2" />
+                </label>
+                <label className="block text-sm">残業時間（分・15分単位）
+                  <input type="number" min="0" step="15" value={form.overtimeMinutes}
+                    onChange={(e) => updateField("overtimeMinutes", Math.max(0, Number(e.target.value) || 0))}
+                    className="mt-1 block w-full rounded border p-2" />
+                </label>
+                <label className="block text-sm sm:col-span-2">遅・早・外時間（分）
+                  <input type="number" min="0" step="15" value={form.lateEarlyOutMinutes}
+                    onChange={(e) => updateField("lateEarlyOutMinutes", Math.max(0, Number(e.target.value) || 0))}
+                    className="mt-1 block w-full rounded border p-2" />
+                </label>
+              </div>
               <p className="mt-2 text-xs text-slate-500">
-                早出・残業は暫定で9:00前と17:30以降を集計します。遅・早・外時間は分数で入力します。
+                早出・残業は作業時間から自動計算しません。必要な時間だけ入力してください。未入力は0分として扱います。
               </p>
             </section>
 

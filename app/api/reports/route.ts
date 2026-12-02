@@ -13,6 +13,8 @@ function isDailyReportInput(value: unknown): value is DailyReportInput {
       typeof value.targetDate !== "string" ||
       typeof value.userId !== "number" ||
       typeof value.reflection !== "string" ||
+      typeof value.earlyMinutes !== "number" ||
+      typeof value.overtimeMinutes !== "number" ||
       typeof value.lateEarlyOutMinutes !== "number" ||
       !Array.isArray(value.items)) return false;
 
@@ -49,7 +51,8 @@ export async function GET(request: Request) {
   try {
     const db = await getDb();
     const reportStatement = db.prepare(
-      `SELECT id, user_id, target_date, reflection, late_early_out_minutes, report_status,
+      `SELECT id, user_id, target_date, reflection, early_minutes, overtime_minutes,
+              late_early_out_minutes, report_status,
               (SELECT COUNT(*) FROM report_items WHERE daily_report_id = daily_reports.id) AS report_item_count
        FROM daily_reports
        WHERE user_id = ? AND target_date = ?`
@@ -72,6 +75,8 @@ export async function GET(request: Request) {
       ["saved", "submitted"].includes(String(report.report_status)) ||
       Number(report.report_item_count ?? 0) > 0 ||
       String(report.reflection ?? "") !== "" ||
+      Number(report.early_minutes ?? 0) !== 0 ||
+      Number(report.overtime_minutes ?? 0) !== 0 ||
       Number(report.late_early_out_minutes ?? 0) !== 0;
     if (!hasDailyReport) return Response.json({ report: null });
 
@@ -109,6 +114,8 @@ export async function GET(request: Request) {
         targetDate: String(report.target_date),
         userId: Number(report.user_id),
         reflection: String(report.reflection ?? ""),
+        earlyMinutes: Number(report.early_minutes ?? 0),
+        overtimeMinutes: Number(report.overtime_minutes ?? 0),
         lateEarlyOutMinutes: Number(report.late_early_out_minutes ?? 0),
         items,
       },
@@ -176,18 +183,21 @@ export async function POST(request: Request) {
         }
         db.run(
           `UPDATE daily_reports
-           SET reflection = ?, late_early_out_minutes = ?, report_status = 'saved',
+           SET reflection = ?, early_minutes = ?, overtime_minutes = ?,
+               late_early_out_minutes = ?, report_status = 'saved',
                updated_at = CURRENT_TIMESTAMP
            WHERE id = ?`,
-          [body.reflection, body.lateEarlyOutMinutes, reportId]
+          [body.reflection, body.earlyMinutes, body.overtimeMinutes, body.lateEarlyOutMinutes, reportId]
         );
         db.run("DELETE FROM report_items WHERE daily_report_id = ?", [reportId]);
       } else {
         db.run(
           `INSERT INTO daily_reports
-            (user_id, target_date, submit_date, reflection, late_early_out_minutes, report_status, plan_status)
-           VALUES (?, ?, NULL, ?, ?, 'saved', 'draft')`,
-          [body.userId, body.targetDate, body.reflection, body.lateEarlyOutMinutes]
+            (user_id, target_date, submit_date, reflection, early_minutes, overtime_minutes,
+             late_early_out_minutes, report_status, plan_status)
+           VALUES (?, ?, NULL, ?, ?, ?, ?, 'saved', 'draft')`,
+          [body.userId, body.targetDate, body.reflection, body.earlyMinutes, body.overtimeMinutes,
+            body.lateEarlyOutMinutes]
         );
 
         const idResult = db.exec("SELECT last_insert_rowid()");

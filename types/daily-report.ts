@@ -17,6 +17,8 @@ export interface DailyReportInput {
   targetDate: string;
   userId: number;
   reflection: string;
+  earlyMinutes: number;
+  overtimeMinutes: number;
   lateEarlyOutMinutes: number;
   items: WorkRow[];
 }

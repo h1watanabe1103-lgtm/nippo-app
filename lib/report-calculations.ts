@@ -7,9 +7,6 @@ import {
 
 const MIN_WORK_TIME = 8 * 60;
 const MAX_WORK_TIME = 24 * 60;
-// 通常勤務時間は暫定で9:00〜17:30。実際の社内ルールに合わせて変更します。
-const NORMAL_START_TIME = 9 * 60;
-const NORMAL_END_TIME = 17 * 60 + 30;
 
 export function timeToMinutes(time: string): number | null {
   const match = /^(\d{2}):(\d{2})$/.exec(time);
@@ -26,11 +23,12 @@ export function formatMinutes(totalMinutes: number): string {
   return `${Math.floor(safe / 60)}時間${String(safe % 60).padStart(2, "0")}分`;
 }
 
-function overlapMinutes(start: number, end: number, rangeStart: number, rangeEnd: number) {
-  return Math.max(0, Math.min(end, rangeEnd) - Math.max(start, rangeStart));
-}
-
-export function calculateSummary(items: WorkRow[], lateEarlyOutMinutes: number): DailyReportSummary {
+export function calculateSummary(
+  items: WorkRow[],
+  earlyMinutes: number,
+  overtimeMinutes: number,
+  lateEarlyOutMinutes: number
+): DailyReportSummary {
   const rows = items
     .map((item) => ({ start: timeToMinutes(item.startTime), end: timeToMinutes(item.endTime) }))
     .filter((row): row is { start: number; end: number } =>
@@ -38,12 +36,9 @@ export function calculateSummary(items: WorkRow[], lateEarlyOutMinutes: number):
     );
 
   const workMinutes = rows.reduce((sum, row) => sum + row.end - row.start, 0);
-  const earlyMinutes = rows.reduce(
-    (sum, row) => sum + overlapMinutes(row.start, row.end, MIN_WORK_TIME, NORMAL_START_TIME), 0
-  );
-  const overtimeMinutes = rows.reduce(
-    (sum, row) => sum + overlapMinutes(row.start, row.end, NORMAL_END_TIME, MAX_WORK_TIME), 0
-  );
+  // 早出・残業は作業時刻から推測せず、画面で入力された分数を使います。
+  const enteredEarlyMinutes = Math.max(0, Math.floor(earlyMinutes));
+  const enteredOvertimeMinutes = Math.max(0, Math.floor(overtimeMinutes));
 
   const firstStart = rows.length ? Math.min(...rows.map((row) => row.start)) : 0;
   const lastEnd = rows.length ? Math.max(...rows.map((row) => row.end)) : 0;
@@ -51,9 +46,9 @@ export function calculateSummary(items: WorkRow[], lateEarlyOutMinutes: number):
 
   return {
     workMinutes,
-    earlyMinutes,
-    overtimeMinutes,
-    earlyOvertimeMinutes: earlyMinutes + overtimeMinutes,
+    earlyMinutes: enteredEarlyMinutes,
+    overtimeMinutes: enteredOvertimeMinutes,
+    earlyOvertimeMinutes: enteredEarlyMinutes + enteredOvertimeMinutes,
     netWorkMinutes: Math.max(0, workMinutes - lateEarlyOutMinutes),
     idleMinutes,
   };
@@ -72,6 +67,12 @@ export function validateDailyReport(input: DailyReportInput): string[] {
   }
 
   if (!Number.isInteger(input.userId) || input.userId <= 0) errors.push("氏名を選択してください。");
+  if (!Number.isInteger(input.earlyMinutes) || input.earlyMinutes < 0 || input.earlyMinutes % 15 !== 0) {
+    errors.push("早出時間は0以上の15分単位で入力してください。");
+  }
+  if (!Number.isInteger(input.overtimeMinutes) || input.overtimeMinutes < 0 || input.overtimeMinutes % 15 !== 0) {
+    errors.push("残業時間は0以上の15分単位で入力してください。");
+  }
   if (!Number.isInteger(input.lateEarlyOutMinutes) || input.lateEarlyOutMinutes < 0 ||
       input.lateEarlyOutMinutes % 15 !== 0) {
     errors.push("遅・早・外時間は0以上の15分単位で入力してください。");

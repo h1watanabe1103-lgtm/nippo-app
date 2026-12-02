@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     // 同じ提出日・同じ社員の日報があれば、日報シートへ同じ日付で反映します。
     const reportDate = body.targetDate;
     const reportStatement = db.prepare(`
-      SELECT id, reflection, late_early_out_minutes
+      SELECT id, reflection, early_minutes, overtime_minutes, late_early_out_minutes
       FROM daily_reports
       WHERE user_id = ? AND target_date = ?
     `);
@@ -102,6 +102,8 @@ export async function POST(request: Request) {
           targetDate: reportDate,
           userId: body.userId,
           reflection: String(savedReport.reflection ?? ""),
+          earlyMinutes: Number(savedReport.early_minutes ?? 0),
+          overtimeMinutes: Number(savedReport.overtime_minutes ?? 0),
           lateEarlyOutMinutes: Number(savedReport.late_early_out_minutes ?? 0),
           items,
         };

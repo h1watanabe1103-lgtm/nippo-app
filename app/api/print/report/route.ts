@@ -47,8 +47,8 @@ export async function GET(request: Request) {
   try {
     const db = await getDb();
     const reportStatement = db.prepare(`
-      SELECT id, user_id, target_date, reflection, late_early_out_minutes,
-             report_status, plan_status, proposal_count, result_check_count, priority_response
+      SELECT id, user_id, target_date, reflection, early_minutes, overtime_minutes,
+             late_early_out_minutes, report_status, plan_status, proposal_count, result_check_count, priority_response
       FROM daily_reports
       WHERE user_id = ? AND target_date = ?
     `);
@@ -137,6 +137,8 @@ export async function GET(request: Request) {
       ["saved", "submitted"].includes(String(report.report_status)) ||
       itemCount > 0 ||
       String(report.reflection ?? "") !== "" ||
+      Number(report.early_minutes ?? 0) !== 0 ||
+      Number(report.overtime_minutes ?? 0) !== 0 ||
       Number(report.late_early_out_minutes ?? 0) !== 0;
 
     let dailyReport: DailyReportInput | undefined;
@@ -171,6 +173,8 @@ export async function GET(request: Request) {
         targetDate,
         userId,
         reflection: String(report.reflection ?? ""),
+        earlyMinutes: Number(report.early_minutes ?? 0),
+        overtimeMinutes: Number(report.overtime_minutes ?? 0),
         lateEarlyOutMinutes: Number(report.late_early_out_minutes ?? 0),
         items,
       };

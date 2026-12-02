@@ -277,7 +277,16 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
 
   const existing = Array.from(mergeBlock[0].matchAll(/<mergeCell ref="([^"]+)"\s*\/>/g))
     .map((match) => match[1] as string)
-    .filter((reference) => !remove.has(reference));
+    .filter((reference) => !remove.has(reference))
+    .filter((reference) => {
+      const statusRange = reference.match(/^Q(\d+):Q(\d+)$/);
+      if (!statusRange) return true;
+      const existingStart = Number(statusRange[1]);
+      const existingEnd = Number(statusRange[2]);
+      return !activityRanges.some((range) =>
+        existingStart <= range.endRow && existingEnd >= range.startRow
+      );
+    });
   // 一日の反省及び所感は、原紙右側の大きな記入欄を1つの結合セルとして使います。
   if (!existing.includes("Z9:AJ53")) existing.push("Z9:AJ53");
   // 新しい原紙の作業内容・時間詳細は57行目・59行目に6枠あります。
@@ -297,7 +306,10 @@ function updateDailyActivityMerges(xml: string, activityRanges: DailyActivityRan
   for (const range of workDetailMerges) {
     if (!existing.includes(range)) existing.push(range);
   }
-  const merged = [...existing, ...add];
+  const statusMerges = activityRanges
+    .filter((range) => range.endRow > range.startRow)
+    .map((range) => "Q" + range.startRow + ":Q" + range.endRow);
+  const merged = [...existing, ...add, ...statusMerges.filter((range) => !existing.includes(range))];
   const replacement = '<mergeCells count="' + merged.length + '">' +
     merged.map((reference) => '<mergeCell ref="' + reference + '"/>').join("") +
     "</mergeCells>";
@@ -442,346 +454,7 @@ function applyTaskRowBoundaryBorders(
   });
 }
 
-interface ExcelTextStylePlan {
-  xml: string;
-  dailyStyles: Record<string, number>;
-  planStyles: Record<string, number>;
-  taskNameStyles: Record<string, number>;
-  baseStyleCount: number;
-}
 
-interface TextAlignment {
-  horizontal?: "left" | "center" | "right";
-  vertical?: "top" | "center" | "bottom";
-  wrapText?: "0" | "1";
-  indent?: "0" | "1" | "2";
-}
-
-function applyCellStyleAssignments(xml: string, assignments: Record<string, number>): string {
-  return xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (cell) => {
-    const address = cell.match(/\br="([A-Z]+\d+)"/)?.[1];
-    const style = address ? assignments[address] : undefined;
-    if (style === undefined) return cell;
-    if (/\bs="\d+"/.test(cell)) return cell.replace(/\bs="\d+"/, 's="' + style + '"');
-    return cell.replace(/^<c\b/, '<c s="' + style + '"');
-  });
-}
-
-function addWatanabeTextStyles(
-  xml: string,
-  dailySheetXml: string,
-  planSheetXml: string
-): {
-  xml: string;
-  dailyStyles: Record<string, number>;
-  planStyles: Record<string, number>;
-  taskNameStyles: Record<string, number>;
-  baseStyleCount: number;
-} {
-  const fontsBlock = xml.match(/<fonts\b([^>]*)>([\s\S]*?)<\/fonts>/);
-  const xfsBlock = xml.match(/<cellXfs\b([^>]*)>([\s\S]*?)<\/cellXfs>/);
-  if (!fontsBlock || !xfsBlock) throw new Error("Excelテンプレートのフォント・セル書式を読み取れません。");
-
-  const fontCount = Number(fontsBlock[1].match(/\bcount="(\d+)"/)?.[1] ?? "0");
-  const styleCount = Number(xfsBlock[1].match(/\bcount="(\d+)"/)?.[1] ?? "0");
-  const originalFonts = Array.from(fontsBlock[2].matchAll(/<font\b[\s\S]*?<\/font>/g))
-    .map((match) => match[0]);
-  const originalStyles = Array.from(xfsBlock[2].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g))
-    .map((match) => match[0]);
-  if (originalFonts.length !== fontCount || originalStyles.length !== styleCount) {
-    throw new Error("Excelテンプレートのフォント・セル書式の定義数が一致しません。");
-  }
-
-  const setTagAttribute = (tag: string, name: string, value: string): string => {
-    const attribute = new RegExp("\\b" + name + '="[^"]*"');
-    return attribute.test(tag)
-      ? tag.replace(attribute, name + '="' + value + '"')
-      : tag.replace(/\/>$/, ' ' + name + '="' + value + '"/>');
-  };
-
-  const makeFont = (size: string, name: string): string => {
-    let font = originalFonts[0];
-    const sizeTag = font.match(/<sz\b[^>]*\/>/);
-    if (sizeTag) {
-      font = font.replace(sizeTag[0], setTagAttribute(sizeTag[0], "val", size));
-    } else {
-      font = font.replace("<font>", '<font><sz val="' + size + '"/>');
-    }
-
-    const colorTag = font.match(/<color\b[^>]*\/>/);
-    if (colorTag) {
-      font = font.replace(colorTag[0], '<color rgb="FF000000"/>');
-    } else {
-      const updatedSize = font.match(/<sz\b[^>]*\/>/)?.[0];
-      if (updatedSize) font = font.replace(updatedSize, updatedSize + '<color rgb="FF000000"/>');
-    }
-
-    const nameTag = font.match(/<name\b[^>]*\/>/);
-    if (nameTag) {
-      font = font.replace(nameTag[0], setTagAttribute(nameTag[0], "val", name));
-    } else {
-      const sizeAndColor = font.match(/<color\b[^>]*\/>/)?.[0];
-      if (sizeAndColor) font = font.replace(sizeAndColor, sizeAndColor + '<name val="' + name + '"/>');
-    }
-    return font;
-  };
-
-  // Build underline fonts from the actual font IDs used by the template detail cells.
-  // This avoids relying on font IDs from an older version of print-template.xlsx.
-  const addedFontDefinitions: string[] = [];
-  const underlineFontIds = new Map<number, number>();
-  const getUnderlineFontId = (baseFontId: number): number => {
-    const cached = underlineFontIds.get(baseFontId);
-    if (cached !== undefined) return cached;
-    const baseFont = originalFonts[baseFontId];
-    if (!baseFont) throw new Error("作業名セルの元フォントが範囲外です: " + baseFontId);
-    if (/<u(?:\s|\/|>)/.test(baseFont)) {
-      underlineFontIds.set(baseFontId, baseFontId);
-      return baseFontId;
-    }
-
-    let underlined = baseFont;
-    const selfClosingSize = underlined.match(/<sz\b[^>]*\/>/);
-    if (selfClosingSize) {
-      underlined = underlined.replace(selfClosingSize[0], selfClosingSize[0] + "<u/>");
-    } else if (/<\/sz>/.test(underlined)) {
-      underlined = underlined.replace("</sz>", "</sz><u/>");
-    } else {
-      throw new Error("作業名セルのフォントサイズ要素を読み取れません。");
-    }
-    const newFontId = fontCount + addedFontDefinitions.length;
-    addedFontDefinitions.push(underlined);
-    underlineFontIds.set(baseFontId, newFontId);
-    return newFontId;
-  };
-
-  const cellStyleId = (sheetXml: string, address: string): number => {
-    const cell = (sheetXml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? [])
-      .find((item) => item.match(/\br="([^"]+)"/)?.[1] === address);
-    if (!cell) throw new Error("テンプレートにセル " + address + " がありません。");
-    return Number(cell.match(/\bs="(\d+)"/)?.[1] ?? "0");
-  };
-
-  const styleFontId = (styleId: number): number => {
-    const style = originalStyles[styleId];
-    if (!style) throw new Error("セル書式が範囲外です: " + styleId);
-    return Number(style.match(/\bfontId="(\d+)"/)?.[1] ?? "0");
-  };
-
-  // Reserve the underline font IDs before assigning the new title/header/body font IDs.
-  const taskNameBases: Record<string, { baseStyleId: number; underlinedFontId: number }> = {};
-  for (const address of ["J57", "J59", "S57", "S59", "AB57", "AB59"]) {
-    const baseStyleId = cellStyleId(dailySheetXml, address);
-    taskNameBases[address] = {
-      baseStyleId,
-      underlinedFontId: getUnderlineFontId(styleFontId(baseStyleId)),
-    };
-  }
-
-  const fontIds = {
-    title: fontCount + addedFontDefinitions.length,
-    header: fontCount + addedFontDefinitions.length + 1,
-    body: fontCount + addedFontDefinitions.length + 2,
-    time: fontCount + addedFontDefinitions.length + 3,
-    category: fontCount + addedFontDefinitions.length + 4,
-    name: fontCount + addedFontDefinitions.length + 5,
-    dailyColumnHeader: fontCount + addedFontDefinitions.length + 6,
-  };
-  const newFonts = [
-    makeFont("20", "ＭＳ Ｐゴシック"),
-    makeFont("12", "ＭＳ Ｐゴシック"),
-    makeFont("8", "ＭＳ Ｐゴシック"),
-    makeFont("8", "メイリオ"),
-    makeFont("9", "ＭＳ Ｐゴシック"),
-    makeFont("11", "ＭＳ Ｐゴシック"),
-    makeFont("9", "ＭＳ Ｐゴシック"),
-  ];
-  const allNewFonts = [...addedFontDefinitions, ...newFonts];
-  const updatedFonts = "<fonts" +
-    fontsBlock[1].replace(/\bcount="\d+"/, 'count="' + (fontCount + allNewFonts.length) + '"') +
-    ">" + fontsBlock[2] + allNewFonts.join("") + "</fonts>";
-
-  const addedStyles: string[] = [];
-  const styleCache = new Map<string, number>();
-
-  const createTextStyle = (
-    baseStyleId: number,
-    fontId: number,
-    alignment: TextAlignment
-  ): number => {
-    if (baseStyleId < 0 || baseStyleId >= originalStyles.length) {
-      throw new Error("文字表示を変更する元セル書式が範囲外です: " + baseStyleId);
-    }
-    const key = baseStyleId + ":" + fontId + ":" + JSON.stringify(alignment);
-    const cached = styleCache.get(key);
-    if (cached !== undefined) return cached;
-
-    const style = originalStyles[baseStyleId];
-    const opening = style.match(/^<xf([^>]*)>/);
-    if (!opening) throw new Error("セル書式の開始タグを読み取れません。");
-    let attributes = opening[1].replace(/\/\s*$/, "");
-    const setXfAttribute = (name: string, value: string) => {
-      const attribute = new RegExp("\\b" + name + '="[^"]*"');
-      attributes = attribute.test(attributes)
-        ? attributes.replace(attribute, name + '="' + value + '"')
-        : attributes + " " + name + '="' + value + '"';
-    };
-    setXfAttribute("fontId", String(fontId));
-    setXfAttribute("applyFont", "1");
-    setXfAttribute("applyAlignment", "1");
-
-    const existingAlignment = style.match(/<alignment\b[^>]*\/>/);
-    const alignmentAttributes: Record<string, string> = {};
-    if (existingAlignment) {
-      for (const match of existingAlignment[0].matchAll(/([A-Za-z]+)="([^"]*)"/g)) {
-        const name = match[1];
-        if (!["horizontal", "vertical", "wrapText", "indent"].includes(name)) {
-          alignmentAttributes[name] = match[2];
-        }
-      }
-    }
-    if (alignment.horizontal) alignmentAttributes.horizontal = alignment.horizontal;
-    if (alignment.vertical) alignmentAttributes.vertical = alignment.vertical;
-    if (alignment.wrapText !== undefined) alignmentAttributes.wrapText = alignment.wrapText;
-    if (alignment.indent !== undefined) alignmentAttributes.indent = alignment.indent;
-    const alignmentTag = "<alignment" +
-      Object.entries(alignmentAttributes).map(([name, value]) => " " + name + '="' + value + '"').join("") +
-      "/>";
-
-    const selfClosing = style.endsWith("/>");
-    const innerContent = selfClosing ? "" : style.slice(opening[0].length);
-    const innerWithoutOldAlignment = existingAlignment
-      ? innerContent.replace(existingAlignment[0], "")
-      : innerContent;
-    const contentWithoutClosingTag = innerWithoutOldAlignment.replace(/<\/xf>\s*$/, "");
-    const protectionPosition = contentWithoutClosingTag.indexOf("<protection");
-    const orderedInnerContent = protectionPosition >= 0
-      ? contentWithoutClosingTag.slice(0, protectionPosition) + alignmentTag +
-        contentWithoutClosingTag.slice(protectionPosition)
-      : contentWithoutClosingTag + alignmentTag;
-    const updatedStyle = "<xf" + attributes + ">" +
-      (selfClosing ? alignmentTag : orderedInnerContent) +
-      "</xf>";
-    const styleId = styleCount + addedStyles.length;
-    addedStyles.push(updatedStyle);
-    styleCache.set(key, styleId);
-    return styleId;
-  };
-
-  const toColumnNumber = (letters: string): number => letters.split("").reduce(
-    (total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0
-  );
-
-  const taskNameStyles: Record<string, number> = {};
-  for (const [address, base] of Object.entries(taskNameBases)) {
-    taskNameStyles[address] = createTextStyle(
-      base.baseStyleId,
-      base.underlinedFontId,
-      { horizontal: "left", vertical: "center" }
-    );
-  }
-
-  const buildAssignments = (
-    sheetXml: string,
-    getRole: (address: string, column: number, row: number) =>
-      { fontId: number; alignment: TextAlignment } | null
-  ): Record<string, number> => {
-    const assignments: Record<string, number> = {};
-    const cells = sheetXml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? [];
-    for (const cell of cells) {
-      const reference = cell.match(/\br="([A-Z]+)(\d+)"/);
-      if (!reference) continue;
-      const address = reference[1] + reference[2];
-      const column = toColumnNumber(reference[1]);
-      const row = Number(reference[2]);
-      const role = getRole(address, column, row);
-      if (!role) continue;
-      const baseStyleId = Number(cell.match(/\bs="(\d+)"/)?.[1] ?? "0");
-      assignments[address] = createTextStyle(baseStyleId, role.fontId, role.alignment);
-    }
-    return assignments;
-  };
-
-  const centered = { horizontal: "center", vertical: "center" } as const;
-  const centeredWrapped = { horizontal: "center", vertical: "center", wrapText: "1" } as const;
-  const leftCentered = { horizontal: "left", vertical: "center" } as const;
-  const wrappedLeft = { horizontal: "left", vertical: "center", wrapText: "1" } as const;
-  const wrappedTop = { horizontal: "left", vertical: "top", wrapText: "1" } as const;
-  const dailyStyles = buildAssignments(dailySheetXml, (address, column, row) => {
-    if (address === "I2") return { fontId: fontIds.title, alignment: centered };
-    if (address === "AC2") return { fontId: fontIds.name, alignment: centered };
-    if (address === "Z9") return {
-      // 一日の反省及び所感欄は8ptで折り返します。
-      fontId: fontIds.body,
-      alignment: { horizontal: "left", vertical: "top", wrapText: "1", indent: "0" },
-    };
-    if (row === 1 && column >= 26 && column <= 36) {
-      return { fontId: fontIds.category, alignment: centered };
-    }
-    if (row === 8) {
-      return { fontId: fontIds.dailyColumnHeader, alignment: column === 1 ? centeredWrapped : centered };
-    }
-    if (row >= 9 && row <= 53) {
-      if (column === 1) return { fontId: fontIds.time, alignment: { horizontal: "right", vertical: "center" } };
-      if (column >= 7 && column <= 10) return { fontId: fontIds.category, alignment: leftCentered };
-      if (column >= 11 && column <= 13) return { fontId: fontIds.body, alignment: wrappedLeft };
-      if (column >= 14 && column <= 16) return { fontId: fontIds.body, alignment: centered };
-      if (column === 17) return { fontId: fontIds.body, alignment: centered };
-      if (column >= 18 && column <= 19) return { fontId: fontIds.body, alignment: wrappedLeft };
-      if (column >= 20 && column <= 25) return { fontId: fontIds.body, alignment: wrappedTop };
-    }
-    return null;
-  });
-
-  const planStyles = buildAssignments(planSheetXml, (address, column, row) => {
-    if (address === "C1") return { fontId: fontIds.title, alignment: centered };
-    if (row === 3 && column >= 6 && column <= 7) {
-      return { fontId: fontIds.category, alignment: leftCentered };
-    }
-    if (address === "G4") return { fontId: fontIds.name, alignment: centered };
-    if (row === 5 && column >= 2 && column <= 8) {
-      return { fontId: fontIds.category, alignment: leftCentered };
-    }
-    if (row === 6 && column >= 2 && column <= 8) {
-      return { fontId: fontIds.header, alignment: centeredWrapped };
-    }
-    if (column === 1 && row >= 9 && row <= 25) {
-      return { fontId: fontIds.time, alignment: { horizontal: "right", vertical: "center" } };
-    }
-    if (row >= 7 && row <= 27) {
-      if (column === 2) return { fontId: fontIds.category, alignment: leftCentered };
-      if (column >= 3 && column <= 8) return { fontId: fontIds.body, alignment: wrappedLeft };
-    }
-    if (address === "D28") return { fontId: fontIds.body, alignment: centered };
-    return null;
-  });
-
-  const updatedXfs = "<cellXfs" +
-    xfsBlock[1].replace(/\bcount="\d+"/, 'count="' + (styleCount + addedStyles.length) + '"') +
-    ">" + xfsBlock[2] + addedStyles.join("") + "</cellXfs>";
-
-  return {
-    xml: xml.replace(fontsBlock[0], updatedFonts).replace(xfsBlock[0], updatedXfs),
-    dailyStyles,
-    planStyles,
-    taskNameStyles,
-    baseStyleCount: styleCount + addedStyles.length,
-  };
-}
-
-function addDailyReportStyles(
-  xml: string,
-  dailySheetXml: string,
-  planSheetXml: string
-): ExcelTextStylePlan {
-  const withText = addWatanabeTextStyles(xml, dailySheetXml, planSheetXml);
-  const withBoundaryStyles = addTaskRowBoundaryBorderStyles(withText.xml);
-  return {
-    ...withText,
-    xml: withBoundaryStyles.xml,
-    baseStyleCount: withBoundaryStyles.baseStyleCount,
-  };
-}
 function setSheetTabSelected(xml: string, selected: boolean): string {
   const view = xml.match(/<sheetView\b[^>]*>/);
   if (!view) throw new Error("Excelシートの表示設定を読み取れません。");
@@ -817,32 +490,27 @@ async function applyTemplate(
   }
 ): Promise<Buffer> {
   const source = await readFile(TEMPLATE_PATH);
-  const templateDailyXml = readZipEntryText(source, "xl/worksheets/sheet1.xml");
-  const templatePlanXml = readZipEntryText(source, "xl/worksheets/sheet2.xml");
-  const stylePlan = addDailyReportStyles(
-    readZipEntryText(source, "xl/styles.xml"),
-    templateDailyXml,
-    templatePlanXml
+  const hasTaskBoundaries = Boolean(
+    options?.dailyTaskStartRows?.length || options?.dailyTaskEndRows?.length
   );
+  const boundaryStyles = hasTaskBoundaries
+    ? addTaskRowBoundaryBorderStyles(readZipEntryText(source, "xl/styles.xml"))
+    : null;
   const updates = new Map<string, (xml: string) => string>();
 
   for (const [sheetFile, values] of Object.entries(sheetUpdates)) {
     updates.set(sheetFile, (xml) => {
       let result = xml;
-      if (sheetFile === "xl/worksheets/sheet2.xml") {
-        result = applyCellStyleAssignments(result, stylePlan.planStyles);
-        // 列幅・A4縦向き・余白・拡大縮小率は新しい原紙の設定を維持します。
-      }
       if (sheetFile === "xl/worksheets/sheet1.xml") {
-        result = applyCellStyleAssignments(result, stylePlan.dailyStyles);
         result = updateDailyActivityMerges(result, options?.dailyActivityRanges ?? []);
-        result = applyCellStyleAssignments(result, stylePlan.taskNameStyles);
-        result = applyTaskRowBoundaryBorders(
-          result,
-          options?.dailyTaskStartRows ?? [],
-          options?.dailyTaskEndRows ?? [],
-          stylePlan.baseStyleCount
-        );
+        if (boundaryStyles) {
+          result = applyTaskRowBoundaryBorders(
+            result,
+            options?.dailyTaskStartRows ?? [],
+            options?.dailyTaskEndRows ?? [],
+            boundaryStyles.baseStyleCount
+          );
+        }
       }
       for (const [address, value] of Object.entries(values)) {
         result = patchCell(result, address, value);
@@ -851,10 +519,10 @@ async function applyTemplate(
     });
   }
 
-  // Keep the template's worksheets, dimensions, merges, and page definitions.
-  // Only append derived fonts/styles for output text and dynamic task separators.
-  updates.set("xl/styles.xml", () => stylePlan.xml);
-
+  // Only the requested task-boundary border variants are appended; every other template style remains unchanged.
+  if (boundaryStyles) {
+    updates.set("xl/styles.xml", () => boundaryStyles.xml);
+  }
   if (options?.activeTab !== undefined) {
     const existingWorkbookUpdate = updates.get("xl/workbook.xml");
     updates.set("xl/workbook.xml", (xml) => setWorkbookActiveTab(
@@ -881,7 +549,7 @@ function splitMinutes(value: number): [number, number] {
 
 function formatClockDuration(value: number): string {
   const [hours, minutes] = splitMinutes(value);
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+  return `${hours}:${String(minutes).padStart(2, "0")}`;
 }
 
 function dateParts(date: string) {
@@ -962,8 +630,7 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   });
 
   const activityRanges: DailyActivityRange[] = [];
-  // すべての作業の開始行に上線、終了行に下線を付けます。
-  // 同じ行から始まる作業は1本の線にまとめ、作業欄（C:T）だけに適用します。
+  // 各作業の開始時刻・終了時刻に合わせて、作業欄の区切り線を引く行を記録します。
   const taskStartRows = [...new Set(
     placements.map((placement) => placement.range.startRow)
   )].sort((a, b) => a - b);
@@ -974,17 +641,12 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
   for (const [row, rowItems] of placementsByRow) {
     const categories = rowItems.map(({ placement }) => placement.item.category).filter(Boolean);
     const contents = rowItems.map(({ placement }) => placement.item.content).filter(Boolean);
-    const durations = rowItems.map(({ placement }) => {
-      const [hours, minutes] = splitMinutes(placement.durationMinutes);
-      return hours
-        ? hours + "時間" + (minutes ? minutes + "分" : "")
-        : minutes + "分";
-    });
-    const deliverables = rowItems.map(({ placement }) => {
-      const status = placement.item.isCompleted ? "完了" : "未完了";
-      const description = placement.item.deliverable.trim();
-      return `${formatClockDuration(placement.durationMinutes)} (${status})${description ? ` ${description}` : ""}`;
-    });
+    const durations = rowItems.map(({ placement }) =>
+      formatClockDuration(placement.durationMinutes)
+    );
+    const deliverables = rowItems
+      .map(({ placement }) => placement.item.deliverable.trim())
+      .filter(Boolean);
     const completionMarks = rowItems.map(({ placement }) =>
       placement.item.isCompleted ? "完" : "未"
     );
@@ -1024,8 +686,14 @@ function buildDailyReportCells(input: DailyReportInput, userName: string): {
     cells[slot.minutes] = minutes;
   });
 
-  const summary = calculateSummary(input.items, input.lateEarlyOutMinutes);
+  const summary = calculateSummary(
+    input.items,
+    input.earlyMinutes,
+    input.overtimeMinutes,
+    input.lateEarlyOutMinutes
+  );
   const [workHours, workMinutes] = splitMinutes(summary.workMinutes);
+  // 原紙の下部には早出・残業の合計欄が1つあるため、入力値の合計を出力します。
   const [earlyHours, earlyMinutes] = splitMinutes(summary.earlyOvertimeMinutes);
   const [netHours, netMinutes] = splitMinutes(summary.netWorkMinutes);
   // 原紙の37行目では、数値欄が単位ラベルの1列左に配置されています。

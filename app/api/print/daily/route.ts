@@ -13,6 +13,8 @@ function isDailyReportInput(value: unknown): value is DailyReportInput {
     /^\d{4}-\d{2}-\d{2}$/.test(body.targetDate) &&
     typeof body.userId === "number" &&
     typeof body.reflection === "string" &&
+    typeof body.earlyMinutes === "number" &&
+    typeof body.overtimeMinutes === "number" &&
     typeof body.lateEarlyOutMinutes === "number" &&
     Array.isArray(body.items) &&
     body.items.every((item) => {
