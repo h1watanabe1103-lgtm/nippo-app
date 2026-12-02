@@ -5,6 +5,73 @@ const path = require("node:path");
 const Module = require("node:module");
 const ts = require("typescript");
 const ExcelJS = require("exceljs");
+const zlib = require("node:zlib");
+
+function readZipEntryText(zip, wantedName) {
+  const eocdSignature = 0x06054b50;
+  const centralSignature = 0x02014b50;
+  const localSignature = 0x04034b50;
+  let eocdOffset = -1;
+  for (let offset = zip.length - 22; offset >= Math.max(0, zip.length - 65557); offset -= 1) {
+    if (zip.readUInt32LE(offset) === eocdSignature) {
+      eocdOffset = offset;
+      break;
+    }
+  }
+  assert.notEqual(eocdOffset, -1, "Excel ZIP end record must exist");
+  const totalEntries = zip.readUInt16LE(eocdOffset + 10);
+  let centralOffset = zip.readUInt32LE(eocdOffset + 16);
+  for (let index = 0; index < totalEntries; index += 1) {
+    assert.equal(zip.readUInt32LE(centralOffset), centralSignature, "Excel ZIP directory is valid");
+    const nameLength = zip.readUInt16LE(centralOffset + 28);
+    const extraLength = zip.readUInt16LE(centralOffset + 30);
+    const commentLength = zip.readUInt16LE(centralOffset + 32);
+    const centralLength = 46 + nameLength + extraLength + commentLength;
+    const name = zip.subarray(centralOffset + 46, centralOffset + 46 + nameLength).toString("utf8");
+    if (name === wantedName) {
+      const method = zip.readUInt16LE(centralOffset + 10);
+      const compressedSize = zip.readUInt32LE(centralOffset + 20);
+      const localOffset = zip.readUInt32LE(centralOffset + 42);
+      assert.equal(zip.readUInt32LE(localOffset), localSignature, "Excel ZIP local entry is valid");
+      const localNameLength = zip.readUInt16LE(localOffset + 26);
+      const localExtraLength = zip.readUInt16LE(localOffset + 28);
+      const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
+      const compressed = zip.subarray(dataOffset, dataOffset + compressedSize);
+      if (method === 8) return zlib.inflateRawSync(compressed).toString("utf8");
+      if (method === 0) return compressed.toString("utf8");
+      throw new Error("Unsupported Excel ZIP compression method: " + method);
+    }
+    centralOffset += centralLength;
+  }
+  throw new Error("Excel ZIP entry not found: " + wantedName);
+}
+
+function readWorkbookStyleData(zip) {
+  const sheetXml = readZipEntryText(zip, "xl/worksheets/sheet1.xml");
+  const stylesXml = readZipEntryText(zip, "xl/styles.xml");
+  const cellMap = new Map();
+  for (const cell of sheetXml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? []) {
+    const address = cell.match(/\br="([^"]+)"/)?.[1];
+    if (address) cellMap.set(address, Number(cell.match(/\bs="(\d+)"/)?.[1] ?? 0));
+  }
+  const xfsBlock = stylesXml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/);
+  const bordersBlock = stylesXml.match(/<borders\b[^>]*>([\s\S]*?)<\/borders>/);
+  assert.ok(xfsBlock && bordersBlock, "Excel styles must contain cellXfs and borders");
+  const xfs = [...xfsBlock[1].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g)].map(match => match[0]);
+  const borders = [...bordersBlock[1].matchAll(/<border\b[^>]*(?:\/>|>[\s\S]*?<\/border>)/g)].map(match => match[0]);
+  return { cellMap, xfs, borders };
+}
+
+function readCellBorderSide(styleData, address, sideName) {
+  const styleId = styleData.cellMap.get(address) ?? 0;
+  const xf = styleData.xfs[styleId];
+  assert.ok(xf, "Excel cell style exists for " + address);
+  const borderId = Number(xf.match(/\bborderId="(\d+)"/)?.[1] ?? 0);
+  const border = styleData.borders[borderId];
+  assert.ok(border, "Excel border exists for " + address);
+  const edge = border.match(new RegExp("<" + sideName + "\\b[^>]*(?:\\/>|>[\\s\\S]*?<\\/" + sideName + ">)"));
+  return edge?.[0].match(/\bstyle="([^"]+)"/)?.[1] ?? null;
+}
 
 const root = process.cwd();
 const originalResolveFilename = Module._resolveFilename;
@@ -146,6 +213,8 @@ async function main() {
   const templateDaily = template.getWorksheet("日報");
   const templatePlan = template.getWorksheet("業務計画書");
   assert.ok(templateDaily && templatePlan, "原紙の2シートを取得できません");
+  const separatorStartRows = new Set([11, 16]);
+  const separatorEndRows = new Set([14, 20]);
   const assertTemplateFormatting = (outputSheet, templateSheet, sheetLabel) => {
     for (let row = 1; row <= templateSheet.rowCount; row += 1) {
       for (let column = 1; column <= templateSheet.columnCount; column += 1) {
@@ -156,7 +225,11 @@ async function main() {
         const address = actual.address;
         assert.deepEqual(actual.font, original.font, sheetLabel + " " + address + " font must match template");
         assert.deepEqual(actual.alignment, original.alignment, sheetLabel + " " + address + " alignment must match template");
-        assert.deepEqual(actual.border, original.border, sheetLabel + " " + address + " border must match template");
+        const isTaskBoundaryCell = sheetLabel === "日報" && column >= 7 && column <= 25 &&
+          (separatorStartRows.has(row) || separatorEndRows.has(row));
+        if (!isTaskBoundaryCell) {
+          assert.deepEqual(actual.border, original.border, sheetLabel + " " + address + " border must match template");
+        }
         assert.deepEqual(actual.fill, original.fill, sheetLabel + " " + address + " fill must match template");
         assert.equal(actual.numFmt, original.numFmt, sheetLabel + " " + address + " number format must match template");
       }
@@ -164,6 +237,41 @@ async function main() {
   };
   assertTemplateFormatting(daily, templateDaily, "日報");
   assertTemplateFormatting(plan, templatePlan, "業務計画書");
+
+  // The task separators are an intentional border-only exception at actual task start/end rows.
+  const generatedStyleData = readWorkbookStyleData(output);
+  const templateZip = await fs.readFile(path.join(root, "public", "templates", "print-template.xlsx"));
+  const templateStyleData = readWorkbookStyleData(templateZip);
+  const expectedProtectedStyles = new Set([
+    "medium", "thick", "double", "mediumDashed", "mediumDashDot",
+    "mediumDashDotDot", "slantDashDot",
+  ]);
+  const boundaryChecks = [
+    ...[...separatorStartRows].map(row => ({ row, side: "top" })),
+    ...[...separatorEndRows].map(row => ({ row, side: "bottom" })),
+  ];
+  for (const { row, side } of boundaryChecks) {
+    for (let column = 7; column <= 25; column += 1) {
+      let number = column;
+      let letters = "";
+      while (number > 0) {
+        const remainder = (number - 1) % 26;
+        letters = String.fromCharCode(65 + remainder) + letters;
+        number = Math.floor((number - 1) / 26);
+      }
+      const address = letters + row;
+      const originalStyle = readCellBorderSide(templateStyleData, address, side);
+      const expectedStyle = originalStyle && expectedProtectedStyles.has(originalStyle)
+        ? originalStyle
+        : "hair";
+      const actualStyle = readCellBorderSide(generatedStyleData, address, side);
+      assert.equal(
+        actualStyle,
+        expectedStyle,
+        "Task separator " + side + " border at " + address + " must be present without changing protected template lines"
+      );
+    }
+  }
   assert.equal(daily.rowCount, templateDaily.rowCount, "日報の行数を維持");
   assert.equal(daily.columnCount, templateDaily.columnCount, "日報の列数を維持");
   assert.deepEqual(
