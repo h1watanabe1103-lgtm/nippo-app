@@ -32,12 +32,15 @@ require.extensions[".ts"] = (module, filename) => {
 const { createBusinessPlanExcel, createDailyReportExcel } = require(
   path.join(root, "lib", "excel-print.ts")
 );
+const { calculateSummary } = require(path.join(root, "lib", "report-calculations.ts"));
 
 const dailyInput = {
   targetDate: "2026-11-27",
   userId: 9001,
   reflection:
     "本日はExcel出力の文字サイズ、配置、折り返し表示を確認しました。作業ごとの区切り線が開始位置と終了位置に正しく表示されることも確認します。長い文章が所感欄で読みやすく折り返されることを検証します。",
+  earlyMinutes: 15,
+  overtimeMinutes: 45,
   lateEarlyOutMinutes: 0,
   items: [
     {
@@ -84,6 +87,18 @@ const planInput = {
 };
 
 async function main() {
+  const boundaryTasks = [
+    { startTime: "08:00", endTime: "09:00" },
+    { startTime: "17:30", endTime: "18:00" },
+  ];
+  const noManualTime = calculateSummary(boundaryTasks, 0, 0, 0);
+  assert.equal(noManualTime.earlyMinutes, 0, "8:00〜9:00でも早出を自動集計しない");
+  assert.equal(noManualTime.overtimeMinutes, 0, "17:30以降でも残業を自動集計しない");
+  const enteredTime = calculateSummary(boundaryTasks, 15, 45, 0);
+  assert.equal(enteredTime.earlyMinutes, 15, "入力した早出時間を使用する");
+  assert.equal(enteredTime.overtimeMinutes, 45, "入力した残業時間を使用する");
+  assert.equal(enteredTime.earlyOvertimeMinutes, 60, "早出・残業の合計");
+
   const output = await createBusinessPlanExcel(planInput, "検証 太郎", dailyInput, 0);
   const artifactDirectory = path.join(root, "artifacts");
   await fs.mkdir(artifactDirectory, { recursive: true });
@@ -107,6 +122,8 @@ async function main() {
   assert.equal(daily.getCell("AD1").value, 2026, "作成年月日の年");
   assert.equal(daily.getCell("AF1").value, 11, "作成年月日の月");
   assert.equal(daily.getCell("AI1").value, 27, "作成年月日の日");
+  assert.equal(daily.getCell("M55").value, 1, "手入力した早出・残業の合計時間");
+  assert.equal(daily.getCell("O55").value, 0, "手入力した早出・残業の合計分");
   assert.equal(daily.getCell("A11").font?.size, 8, "時間表示は8pt");
   assert.equal(daily.getCell("A11").font?.name, "メイリオ", "時間表示はメイリオ");
   assert.equal(daily.getCell("G11").font?.size, 9, "作業分類は9pt");
