@@ -60,7 +60,7 @@ const dailyInput = {
       category: "テスト",
       content: "複数作業の開始線・終了線を確認",
       deliverable: "区切り線の検証結果",
-      isCompleted: true,
+      isCompleted: false,
       issueAndAction: "所感欄に作業区切り線が伸びていないことを確認する",
     },
   ],
@@ -153,12 +153,23 @@ async function main() {
   assert.equal(daily.getCell("K11").value, "Excel出力の文字表示と区切り線を確認");
   assert.equal(daily.getCell("G11").value, "開発");
   assert.equal(daily.getCell("Q11").value, "完");
+  assert.equal(daily.getCell("Q16").value, "未", "未完了は未と表示");
+  assert.equal(daily.getCell("Q11").isMerged, true, "完了状況欄を作業範囲で縦結合");
+  assert.equal(daily.getCell("Q14").master.address, "Q11", "完了状況欄の結合範囲");
+  assert.equal(daily.getCell("Q16").isMerged, true, "未完了状況欄を作業範囲で縦結合");
+  assert.equal(daily.getCell("Q20").master.address, "Q16", "未完了状況欄の結合範囲");
+  assert.equal(daily.getCell("N11").value, "1:00", "作業時間を時:分で表示");
+  assert.equal(daily.getCell("N16").value, "1:15", "分を含む作業時間を時:分で表示");
+  assert.equal(daily.getCell("R11").value, "日報シートの出力結果", "成果物欄は入力された成果物だけを表示");
+  assert.equal(daily.getCell("R16").value, "区切り線の検証結果", "成果物欄に完了状態や時間を付けない");
   assert.match(String(daily.getCell("T11").value), /長文がセル内で折り返される/);
   assert.match(String(daily.getCell("Z9").value), /長い文章が所感欄で読みやすく折り返される/);
   assert.equal(daily.getCell("J57").value, "Excel出力の文字表示と区切り線を確認");
   assert.equal(daily.getCell("M57").value, 1, "作業詳細の時間");
   assert.equal(daily.getCell("O57").value, 0, "作業詳細の分");
-  assert.equal(daily.getCell("J57").font?.underline, true, "下部作業詳細の下線を維持");
+  for (const address of ["J57", "J59", "S57", "S59", "AB57", "AB59"]) {
+    assert.notEqual(daily.getCell(address).font?.underline, true, "下部作業詳細に下線を付けない: " + address);
+  }
 
   assert.equal(plan.getCell("C1").font?.size, 20, "計画書タイトルは20pt");
   assert.equal(plan.getCell("B6").font?.size, 12, "計画書見出しは12pt");
