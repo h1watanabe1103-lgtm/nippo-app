@@ -44,11 +44,13 @@ async function main() {
     secondModule = loadIndependentDatabaseModule();
     const secondConnection = await secondModule.getDb();
 
-    const userResult = secondConnection.exec(
-      "SELECT id FROM users WHERE name = '渡邊 弘隆' LIMIT 1"
+    // The application no longer inserts fixed demo names. Create a test user
+    // explicitly so this check only verifies persistence across module instances.
+    secondConnection.run("INSERT INTO users (name) VALUES (?)", ["DB更新テスト利用者"]);
+    const userId = Number(
+      secondConnection.exec("SELECT last_insert_rowid() AS id")[0]?.values[0]?.[0]
     );
-    assert.ok(userResult[0]?.values[0]?.[0], "test employee should be seeded");
-    const userId = Number(userResult[0].values[0][0]);
+    assert.ok(Number.isInteger(userId) && userId > 0, "test employee should be created");
 
     secondConnection.run(
       "INSERT INTO daily_reports (user_id, target_date, reflection, report_status) VALUES (?, ?, ?, 'saved')",

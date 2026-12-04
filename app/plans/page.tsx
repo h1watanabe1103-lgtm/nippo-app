@@ -1,4 +1,4 @@
-import { getDb, DEMO_EMPLOYEE_NAMES } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import type { BusinessPlanUser } from "@/types/business-plan";
 import BusinessPlanForm from "./plan-form";
 
@@ -16,12 +16,9 @@ export default async function BusinessPlanPage({
 }) {
   const params = await searchParams;
   const db = await getDb();
-  const statement = db.prepare(
-    `SELECT id, name FROM users WHERE name IN (${DEMO_EMPLOYEE_NAMES.map(() => "?").join(",")}) ORDER BY id`
-  );
+  const statement = db.prepare("SELECT id, name FROM users ORDER BY id");
   const users: BusinessPlanUser[] = [];
   try {
-    statement.bind([...DEMO_EMPLOYEE_NAMES]);
     while (statement.step()) {
       const row = statement.getAsObject() as Record<string, unknown>;
       users.push({ id: Number(row.id), name: String(row.name) });
