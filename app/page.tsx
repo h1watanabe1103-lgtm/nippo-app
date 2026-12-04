@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { DEMO_EMPLOYEE_NAMES, getDb } from "@/lib/db";
+import { getDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -26,12 +26,9 @@ export default async function DailyReportListPage({
 }) {
   const params = await searchParams;
   const db = await getDb();
-  const employeesStatement = db.prepare(
-    `SELECT id, name FROM users WHERE name IN (${DEMO_EMPLOYEE_NAMES.map(() => "?").join(",")}) ORDER BY id`
-  );
+  const employeesStatement = db.prepare("SELECT id, name FROM users ORDER BY id");
   const employees: Employee[] = [];
   try {
-    employeesStatement.bind([...DEMO_EMPLOYEE_NAMES]);
     while (employeesStatement.step()) {
       const row = employeesStatement.getAsObject() as Record<string, unknown>;
       employees.push({ id: Number(row.id), name: String(row.name) });
@@ -79,16 +76,21 @@ export default async function DailyReportListPage({
             <h1 className="text-2xl font-bold">社内日報・業務計画システム</h1>
             <p className="text-sm text-slate-500">日報一覧・業務計画書一覧</p>
           </div>
-          {selectedUser && (
-            <div className="flex flex-wrap gap-2">
-              <Link href={`/plans${userQuery}`} className="rounded-lg border border-emerald-700 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800">
-                業務計画書を作成
-              </Link>
-              <Link href={`/reports/new${userQuery}`} className="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">
-                ＋ 新規日報作成
-              </Link>
-            </div>
-          )}
+          <div className="flex flex-wrap gap-2">
+            <Link href="/users" className="rounded-lg border bg-white px-4 py-2 text-sm font-semibold text-slate-700">
+              名前の設定・管理
+            </Link>
+            {selectedUser && (
+              <>
+                <Link href={`/plans${userQuery}`} className="rounded-lg border border-emerald-700 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800">
+                  業務計画書を作成
+                </Link>
+                <Link href={`/reports/new${userQuery}`} className="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">
+                  ＋ 新規日報作成
+                </Link>
+              </>
+            )}
+          </div>
         </header>
 
         <section className="mb-6 rounded-xl border bg-white p-5">
@@ -112,7 +114,7 @@ export default async function DailyReportListPage({
             </p>
           )}
           <p className="mt-1 text-xs text-slate-500">
-            デモ用の社員選択です。現在はログイン認証ではなく、選択した社員のデータを表示します。
+            名前の追加・変更は「名前の設定・管理」から行えます。現在はログイン認証や社員ごとのアクセス制限はありません。
           </p>
         </section>
 

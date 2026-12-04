@@ -304,7 +304,9 @@ export default function DailyReportForm({
         )}
 
         {users.length === 0 ? (
-          <p className="no-print rounded-lg bg-white p-5 text-amber-800">社員情報がありません。usersテーブルに社員を登録してください。</p>
+          <p className="no-print rounded-lg bg-white p-5 text-amber-800">
+            社員名が登録されていません。<Link href="/users" className="font-semibold text-blue-700 underline">名前の設定・管理</Link>から氏名を登録してください。
+          </p>
         ) : (
           <>
           <form onSubmit={submit} className="no-print space-y-5">

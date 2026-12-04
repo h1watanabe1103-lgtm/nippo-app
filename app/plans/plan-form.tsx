@@ -309,6 +309,11 @@ export default function BusinessPlanForm({
           </p>
         </header>
 
+        {users.length === 0 && (
+          <p className="no-print mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            社員名が登録されていません。<Link href="/users" className="font-semibold text-blue-700 underline">名前の設定・管理</Link>から氏名を登録してください。
+          </p>
+        )}
         {errors.length > 0 && (
           <div role="alert" className="no-print mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
             <p className="mb-2 font-semibold">入力内容を確認してください。</p>
