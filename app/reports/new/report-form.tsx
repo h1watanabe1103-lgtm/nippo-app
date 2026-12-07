@@ -387,7 +387,7 @@ export default function DailyReportForm({
         ) : (
           <>
           <form onSubmit={submit} className="no-print space-y-5">
-            <section className="grid gap-4 rounded-xl border bg-white p-5 sm:grid-cols-2">
+            <section className="app-form-section grid gap-4 rounded-xl border bg-white p-5 sm:grid-cols-2">
               <label className="text-sm font-medium">
                 作成日 *
                 <input type="date" required value={form.targetDate}
@@ -404,7 +404,7 @@ export default function DailyReportForm({
               </label>
             </section>
 
-            <section className="rounded-xl border bg-white p-5">
+            <section className="app-form-section rounded-xl border bg-white p-5">
               <div className="sticky top-[116px] z-20 -mx-5 -mt-5 mb-4 md:top-[88px] flex items-center justify-between gap-3 rounded-t-xl border-b bg-white/95 px-5 pb-3 pt-5 backdrop-blur">
                 <div>
                   <h2 className="font-semibold">作業行</h2>
@@ -418,7 +418,7 @@ export default function DailyReportForm({
               </div>
               <div className="space-y-4">
                 {form.items.map((row, index) => (
-                  <div key={row.id} className="app-item-card rounded-lg border bg-slate-50 p-4">
+                  <div key={row.id} className="app-item-card app-work-row rounded-lg border bg-slate-50 p-4">
                     <div className="mb-3 flex justify-between">
                       <h3 className="font-medium">作業 {index + 1}</h3>
                       <button type="button" onClick={() => setForm((v) => ({
@@ -521,7 +521,7 @@ export default function DailyReportForm({
               </div>
             </section>
 
-            <section className="rounded-xl border bg-white p-5">
+            <section className="app-form-section rounded-xl border bg-white p-5">
               <h2 className="mb-3 font-semibold">時間集計</h2>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Summary label="作業時間計" value={formatMinutes(summary.workMinutes)} />
@@ -551,7 +551,7 @@ export default function DailyReportForm({
               </p>
             </section>
 
-            <section className="rounded-xl border bg-white p-5">
+            <section className="app-form-section rounded-xl border bg-white p-5">
               <h2 className="mb-3 font-semibold">一日の反省及び所感</h2>
               <textarea rows={4} value={form.reflection}
                 onChange={(e) => updateField("reflection", e.target.value)}
