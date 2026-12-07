@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
+import AppNavigation from "@/components/app-navigation";
 import { useRouter } from "next/navigation";
 import { countPlanMinutes, minutesToLabel, validateBusinessPlan } from "@/lib/business-plan";
 import { getNextJapaneseBusinessDay } from "@/lib/japanese-business-day";
@@ -289,24 +290,17 @@ export default function BusinessPlanForm({
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
-      <div className="no-print mx-auto mb-5 flex max-w-6xl items-center justify-between gap-4">
-        <Link href={`/?userId=${form.userId}`} className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
-        <div className="flex gap-2">
-          <button type="button" onClick={exportExcel} disabled={exporting || loadingCurrent}
-            className="rounded-lg border bg-white px-4 py-2 text-sm disabled:opacity-50">
-            {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
-          </button>
-        </div>
-      </div>
-
+    <main className="app-page min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
+      <AppNavigation activePage="plan" userId={form.userId} />
       <div className="mx-auto max-w-6xl">
-        <header className="no-print mb-6">
-          <p className="text-sm font-semibold text-emerald-700">業務計画書</p>
-          <h1 className="mt-1 text-2xl font-bold">業務計画書の入力</h1>
-          <p className="mt-2 text-sm text-slate-600">
-            3つの時間帯に分けて予定を入力します。各時間帯は最大6行です。
-          </p>
+        <header className="no-print app-page-heading mb-6">
+          <div>
+            <p className="app-page-eyebrow">BUSINESS PLAN</p>
+            <h1>業務計画書の入力</h1>
+            <p className="mt-2 text-sm text-slate-600">
+              3つの時間帯に分けて予定を入力します。各時間帯は最大6行です。
+            </p>
+          </div>
         </header>
 
         {users.length === 0 && (
@@ -321,7 +315,7 @@ export default function BusinessPlanForm({
           </div>
         )}
         {message && (
-          <p role="status" className="no-print mb-5 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+          <p role="status" className="no-print app-status-banner mb-5 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
             {loadingCurrent ? "保存済み計画を確認しています..." : message}
           </p>
         )}
@@ -399,7 +393,7 @@ export default function BusinessPlanForm({
 
               <div className="space-y-3">
                 {form.slots[band.id].map((task, index) => (
-                  <div key={task.id} className="rounded-lg border bg-slate-50 p-3">
+                  <div key={task.id} className="app-item-card rounded-lg border bg-slate-50 p-3">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-sm font-semibold">作業 {index + 1}</span>
                       <button type="button" onClick={() => removeTask(band.id, task.id)}
@@ -558,7 +552,7 @@ export default function BusinessPlanForm({
             </table>
           </section>
 
-          <div className="no-print flex flex-wrap justify-end gap-3 pb-8">
+          <div className="no-print app-sticky-actions flex flex-wrap justify-end gap-3 pb-3">
             <Link href={`/?userId=${form.userId}`} className="rounded-lg border bg-white px-4 py-2">キャンセル</Link>
             <button type="button" onClick={exportExcel} disabled={exporting || loadingCurrent}
               className="rounded-lg border bg-white px-4 py-2 disabled:opacity-50">
