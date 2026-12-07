@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import type { UserOption } from "@/types/daily-report";
+import { WORK_CATEGORIES, type UserOption } from "@/types/daily-report";
 import DailyReportForm from "./report-form";
 
 export const dynamic = "force-dynamic";
@@ -42,11 +42,29 @@ export default async function NewDailyReportPage({
     ? requestedUserId
     : users[0]?.id;
 
+  const initialCategories = [...WORK_CATEGORIES];
+  if (initialUserId !== undefined) {
+    const categoryStatement = db.prepare(
+      "SELECT name FROM user_work_categories WHERE user_id = ? ORDER BY id"
+    );
+    try {
+      categoryStatement.bind([initialUserId]);
+      while (categoryStatement.step()) {
+        const row = categoryStatement.getAsObject() as Record<string, unknown>;
+        const name = String(row.name ?? "");
+        if (name && !initialCategories.includes(name)) initialCategories.push(name);
+      }
+    } finally {
+      categoryStatement.free();
+    }
+  }
+
   return (
     <DailyReportForm
       users={users}
       initialDate={initialDate}
       initialUserId={initialUserId}
+      initialCategories={initialCategories}
       copyFrom={copyFrom}
     />
   );
