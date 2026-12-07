@@ -1,5 +1,4 @@
 import {
-  WORK_CATEGORIES,
   type DailyReportInput,
   type DailyReportSummary,
   type WorkRow,
@@ -101,7 +100,9 @@ export function validateDailyReport(input: DailyReportInput): string[] {
     }
     if (start % 15 !== 0 || end % 15 !== 0) errors.push(`${row}行目：時刻は15分単位で入力してください。`);
     if (start >= end) errors.push(`${row}行目：開始時刻は終了時刻より前にしてください。`);
-    if (!WORK_CATEGORIES.includes(item.category)) errors.push(`${row}行目：作業分類を選択してください。`);
+    if (typeof item.category !== "string" || !item.category.trim() || [...item.category].length > 30) {
+      errors.push(`${row}行目：作業分類を選択してください（30文字以内）。`);
+    }
     if (start < end) checked.push({ index, start, end });
   });
 
