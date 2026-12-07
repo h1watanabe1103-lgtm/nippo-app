@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import AppNavigation from "@/components/app-navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { calculateSummary, formatMinutes, timeToMinutes, validateDailyReport } from "@/lib/report-calculations";
 import {
@@ -352,18 +353,17 @@ export default function DailyReportForm({
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
+    <main className="app-page min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
+      <AppNavigation activePage="report" userId={form.userId} />
       <div className="mx-auto max-w-5xl">
-        <div className="no-print mb-4 flex items-center justify-between gap-4">
-          <Link href={`/?userId=${form.userId}`} className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
-          <button type="button" onClick={exportExcel} disabled={exporting || loadingExisting}
-            className="rounded-lg border bg-white px-4 py-2 text-sm disabled:opacity-50">
-            {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
-          </button>
-        </div>
-        <h1 className="no-print mb-2 mt-3 text-2xl font-bold">作業日報入力</h1>
-        <p className="no-print mb-4 text-sm text-slate-500">入力内容は保存前とAPI側の両方で確認します。</p>
-        <div className="no-print mb-6 rounded-lg border bg-white px-4 py-3 text-sm" aria-live="polite">
+        <header className="no-print app-page-heading mb-6">
+          <div>
+            <p className="app-page-eyebrow">DAILY REPORT</p>
+            <h1>作業日報入力</h1>
+            <p className="mt-2 text-sm text-slate-500">作業時間・分類・成果物を入力して日報を作成します。</p>
+          </div>
+        </header>
+        <div className="no-print app-status-banner mb-6 rounded-lg border bg-white px-4 py-3 text-sm" aria-live="polite">
           {loadingExisting
             ? "指定した日付・社員の日報を確認しています..."
             : copyFrom
@@ -418,7 +418,7 @@ export default function DailyReportForm({
               </div>
               <div className="space-y-4">
                 {form.items.map((row, index) => (
-                  <div key={row.id} className="rounded-lg border bg-slate-50 p-4">
+                  <div key={row.id} className="app-item-card rounded-lg border bg-slate-50 p-4">
                     <div className="mb-3 flex justify-between">
                       <h3 className="font-medium">作業 {index + 1}</h3>
                       <button type="button" onClick={() => setForm((v) => ({
@@ -558,10 +558,14 @@ export default function DailyReportForm({
                 className="block w-full rounded border p-2" />
             </section>
 
-            <div className="flex justify-end gap-3">
-              <Link href={`/?userId=${form.userId}`} className="rounded border bg-white px-4 py-2">キャンセル</Link>
+            <div className="no-print app-sticky-actions flex flex-wrap justify-end gap-3">
+              <Link href={`/?userId=${form.userId}`} className="rounded-lg border bg-white px-4 py-2 text-center text-sm font-semibold text-slate-700">キャンセル</Link>
+              <button type="button" onClick={exportExcel} disabled={exporting || loadingExisting}
+                className="rounded-lg border bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
+                {exporting ? "Excel作成中..." : "原紙Excelをダウンロード"}
+              </button>
               <button type="submit" disabled={saving || loadingExisting}
-                className="rounded bg-slate-900 px-5 py-2 text-white disabled:opacity-50">
+                className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">
                 {saving ? "保存中..." : hasExistingReport ? "日報を更新する" : "日報を保存する"}
               </button>
             </div>
@@ -653,7 +657,7 @@ export default function DailyReportForm({
 
 function Summary({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
-    <div className="rounded-lg bg-slate-50 p-3">
+    <div className="app-summary-card rounded-lg bg-slate-50 p-3">
       <p className="text-xs text-slate-500">{label}</p>
       <p className="mt-1 text-lg font-bold">{value}</p>
       {detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}
