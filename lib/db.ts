@@ -98,6 +98,24 @@ export async function getDb(): Promise<Database> {
   const columnNames = new Set(dailyReportColumns.map((row) => String(row[1])));
   let schemaChanged = false;
 
+  // 社員ごとの作業分類テーブルを追加します。既存の日報・社員データは変更しません。
+  const workCategoryTable = database.exec(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'user_work_categories'"
+  );
+  if (workCategoryTable.length === 0) {
+    database.run(`
+      CREATE TABLE user_work_categories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id),
+        UNIQUE (user_id, name COLLATE NOCASE)
+      );
+    `);
+    schemaChanged = true;
+  }
+
   if (!columnNames.has("early_minutes")) {
     database.run("ALTER TABLE daily_reports ADD COLUMN early_minutes INTEGER NOT NULL DEFAULT 0");
     schemaChanged = true;
