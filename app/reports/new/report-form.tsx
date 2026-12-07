@@ -405,7 +405,7 @@ export default function DailyReportForm({
             </section>
 
             <section className="rounded-xl border bg-white p-5">
-              <div className="sticky top-0 z-20 -mx-5 -mt-5 mb-4 flex items-center justify-between gap-3 rounded-t-xl border-b bg-white/95 px-5 pb-3 pt-5 backdrop-blur">
+              <div className="sticky top-[116px] z-20 -mx-5 -mt-5 mb-4 md:top-[88px] flex items-center justify-between gap-3 rounded-t-xl border-b bg-white/95 px-5 pb-3 pt-5 backdrop-blur">
                 <div>
                   <h2 className="font-semibold">作業行</h2>
                   <p className="mt-1 text-xs text-slate-500">08:00〜24:00を15分単位で入力できます。作業内容は任意です。</p>
