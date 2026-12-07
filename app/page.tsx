@@ -68,19 +68,39 @@ export default async function DailyReportListPage({
   }
 
   const userQuery = selectedUser ? `?userId=${selectedUser.id}` : "";
+  const savedReportCount = reports.filter((report) => report.hasDailyReport === 1).length;
+  const savedPlanCount = reports.filter((report) => report.hasBusinessPlan === 1).length;
+  const latestRecordDate = reports[0]?.targetDate;
 
   return (
     <main className="app-page min-h-screen bg-slate-50 p-6 text-slate-900 sm:p-8">
       <AppNavigation activePage="list" userId={selectedUser?.id} />
       <div className="mx-auto max-w-6xl">
-        <header className="mb-6">
-          <p className="app-page-eyebrow">REPORT MANAGEMENT</p>
-          <h1>日報・業務計画書一覧</h1>
-          <p className="mt-2 text-sm text-slate-500">社員ごとの提出状況を確認し、日報や業務計画書を作成できます。</p>
+        <header className="dashboard-hero mb-7">
+          <div className="dashboard-hero-copy">
+            <p className="app-page-eyebrow">REPORT MANAGEMENT</p>
+            <h1>日報・業務計画書一覧</h1>
+            <p>毎日の作業記録と、これからの業務予定をまとめて管理できます。</p>
+          </div>
+          {selectedUser && (
+            <div className="dashboard-user-pill">
+              <span className="dashboard-user-avatar" aria-hidden="true">{selectedUser.name.slice(0, 1)}</span>
+              <span className="dashboard-user-copy">
+                <small>現在の表示社員</small>
+                <strong>{selectedUser.name}</strong>
+              </span>
+            </div>
+          )}
         </header>
 
-        <section className="mb-6 rounded-xl border bg-white p-5">
-          <h2 className="mb-4">表示する社員</h2>
+        <section className="dashboard-filter-section mb-6 rounded-xl border bg-white p-5">
+          <div className="dashboard-filter-heading">
+            <div>
+              <p className="app-page-eyebrow">WORKSPACE</p>
+              <h2>表示する社員</h2>
+            </div>
+            <span className="dashboard-filter-note">表示対象を切り替え</span>
+          </div>
           <form action="/" method="get" className="flex flex-wrap items-end gap-3">
             <label className="min-w-56 flex-1 text-sm font-semibold">
               利用する社員を選択
@@ -91,8 +111,9 @@ export default async function DailyReportListPage({
                 ))}
               </select>
             </label>
-            <button type="submit" className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white">
-              この社員の日報を表示
+            <button type="submit" className="dashboard-filter-button rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white">
+              表示を切り替える
+              <span aria-hidden="true">→</span>
             </button>
           </form>
           {selectedUser && (
@@ -104,6 +125,35 @@ export default async function DailyReportListPage({
             名前の追加・変更は「名前の設定・管理」から行えます。現在はログイン認証や社員ごとのアクセス制限はありません。
           </p>
         </section>
+
+        {selectedUser && (
+          <section className="dashboard-overview-grid mb-6" aria-label="保存状況の概要">
+            <article className="dashboard-stat-card">
+              <span className="dashboard-stat-icon is-blue" aria-hidden="true">日</span>
+              <div>
+                <p>日報保存済み</p>
+                <strong>{savedReportCount}<small>件</small></strong>
+              </div>
+            </article>
+            <article className="dashboard-stat-card">
+              <span className="dashboard-stat-icon is-violet" aria-hidden="true">予</span>
+              <div>
+                <p>業務計画書保存済み</p>
+                <strong>{savedPlanCount}<small>件</small></strong>
+              </div>
+            </article>
+            <article className="dashboard-stat-card">
+              <span className="dashboard-stat-icon is-slate" aria-hidden="true">▦</span>
+              <div>
+                <p>記録がある日</p>
+                <strong>{reports.length}<small>日</small></strong>
+                <span className="dashboard-stat-foot">
+                  {latestRecordDate ? `最新：${latestRecordDate}` : "まだ記録はありません"}
+                </span>
+              </div>
+            </article>
+          </section>
+        )}
 
         {selectedUser && (
           <section className="home-create-section mb-6 rounded-xl border bg-white p-5" aria-labelledby="home-create-title">
@@ -142,8 +192,17 @@ export default async function DailyReportListPage({
           </section>
         )}
 
-        <section className="overflow-x-auto rounded-xl border bg-white">
-          <table className="w-full min-w-[760px] text-left text-sm">
+        <section className="dashboard-history-section overflow-hidden rounded-xl border bg-white">
+          <div className="dashboard-history-heading">
+            <div>
+              <p className="app-page-eyebrow">HISTORY</p>
+              <h2>日報・業務計画書の履歴</h2>
+              <p>過去の記録を開いて編集したり、Excelで出力したりできます。</p>
+            </div>
+            <span className="dashboard-history-count">{reports.length}日分</span>
+          </div>
+          <div className="overflow-x-auto">
+          <table className="dashboard-table w-full min-w-[760px] text-left text-sm">
             <thead className="bg-slate-100">
               <tr>
                 <th className="p-4">日付</th>
@@ -160,23 +219,25 @@ export default async function DailyReportListPage({
                 <tr key={report.targetDate}>
                   <td className="whitespace-nowrap p-4 font-semibold">{report.targetDate}</td>
                   <td className="p-4">
-                    <span className={report.hasDailyReport ? "font-semibold text-emerald-700" : "text-slate-400"}>
+                    <span className={`dashboard-status ${report.hasDailyReport ? "is-saved" : "is-empty"}`}>
+                      <span aria-hidden="true" />
                       {report.hasDailyReport ? "保存済み" : "未作成"}
                     </span>
                     <div className="mt-1">
                       <Link href={`/reports/new?date=${encodeURIComponent(report.targetDate)}&userId=${selectedUser.id}`}
-                        className="text-blue-700 hover:underline">
+                        className="dashboard-row-link">
                         {report.hasDailyReport ? "開いて編集" : "作成する"}
                       </Link>
                     </div>
                   </td>
                   <td className="p-4">
-                    <span className={report.hasBusinessPlan ? "font-semibold text-emerald-700" : "text-slate-400"}>
+                    <span className={`dashboard-status ${report.hasBusinessPlan ? "is-saved" : "is-empty"}`}>
+                      <span aria-hidden="true" />
                       {report.hasBusinessPlan ? "保存済み" : "未作成"}
                     </span>
                     <div className="mt-1">
                       <Link href={`/plans?date=${encodeURIComponent(report.targetDate)}&userId=${selectedUser.id}`}
-                        className="text-blue-700 hover:underline">
+                        className="dashboard-row-link">
                         {report.hasBusinessPlan ? "開いて編集" : "作成する"}
                       </Link>
                     </div>
@@ -185,12 +246,12 @@ export default async function DailyReportListPage({
                   <td className="p-4">
                     <div className="flex flex-col items-start gap-2">
                       <a href={`/api/print/report?date=${encodeURIComponent(report.targetDate)}&userId=${selectedUser.id}`}
-                        className="font-semibold text-blue-700 hover:underline">
+                        className="dashboard-row-link">
                         2シートをExcel出力
                       </a>
                       {report.hasDailyReport && (
                         <Link href={`/reports/new?copyFrom=${encodeURIComponent(report.targetDate)}&userId=${selectedUser.id}`}
-                          className="font-semibold text-emerald-700 hover:underline">
+                          className="dashboard-row-link is-secondary">
                           複製して新しい日報を作成
                         </Link>
                       )}
@@ -200,6 +261,7 @@ export default async function DailyReportListPage({
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       </div>
     </main>
