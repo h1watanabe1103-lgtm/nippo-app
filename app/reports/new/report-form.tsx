@@ -91,10 +91,12 @@ export default function DailyReportForm({
   );
   const [hasExistingReport, setHasExistingReport] = useState(false);
   const [categories, setCategories] = useState<string[]>(initialCategories);
+  const [customCategories, setCustomCategories] = useState<Array<{ name: string; usageCount: number }>>([]);
   const [categoryTargetRowId, setCategoryTargetRowId] = useState<string | null>(null);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [categoryError, setCategoryError] = useState("");
   const [savingCategory, setSavingCategory] = useState(false);
+  const [deletingCategory, setDeletingCategory] = useState<string | null>(null);
 
   // 選択中の社員に登録された作業分類を読み込みます。
   useEffect(() => {
@@ -107,16 +109,23 @@ export default function DailyReportForm({
       cache: "no-store",
     })
       .then(async (response) => {
-        const result = await response.json() as { categories?: string[]; error?: string };
+        const result = await response.json() as {
+          categories?: string[];
+          customCategories?: Array<{ name: string; usageCount: number }>;
+          error?: string;
+        };
         if (!response.ok) throw new Error(result.error ?? "作業分類を読み込めませんでした。");
         return result;
       })
       .then((result) => {
-        if (active) setCategories(result.categories ?? [...WORK_CATEGORIES]);
+        if (!active) return;
+        setCategories(result.categories ?? [...WORK_CATEGORIES]);
+        setCustomCategories(result.customCategories ?? []);
       })
       .catch((error: unknown) => {
         if (!active || controller.signal.aborted) return;
         setCategories([...WORK_CATEGORIES]);
+        setCustomCategories([]);
         setCategoryError(error instanceof Error ? error.message : "作業分類を読み込めませんでした。");
       });
 
@@ -240,6 +249,7 @@ export default function DailyReportForm({
     setHasExistingReport(false);
     setErrors([]);
     setCategories([...WORK_CATEGORIES]);
+    setCustomCategories([]);
     setCategoryTargetRowId(null);
     setNewCategoryName("");
     setCategoryError("");
@@ -281,6 +291,10 @@ export default function DailyReportForm({
         ? current
         : [...current, addedCategory]
       );
+      setCustomCategories((current) => current.some((item) => item.name === addedCategory)
+        ? current
+        : [...current, { name: addedCategory, usageCount: 0 }]
+      );
       updateRow(categoryTargetRowId, { category: addedCategory });
       setNewCategoryName("");
       setCategoryTargetRowId(null);
@@ -288,6 +302,41 @@ export default function DailyReportForm({
       setCategoryError("サーバーに接続できませんでした。");
     } finally {
       setSavingCategory(false);
+    }
+  }
+
+  async function deleteCategory(name: string) {
+    const isUsedInCurrentForm = form.items.some((item) => item.category === name);
+    const customCategory = customCategories.find((item) => item.name === name);
+    if (!customCategory || customCategory.usageCount > 0 || isUsedInCurrentForm) return;
+    if (!window.confirm(`作業分類「${name}」を削除しますか？`)) return;
+
+    setDeletingCategory(name);
+    setCategoryError("");
+    try {
+      const response = await fetch("/api/work-categories", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: form.userId, name }),
+      });
+      const result = await response.json() as { category?: string; error?: string; usageCount?: number };
+      if (!response.ok || typeof result.category !== "string") {
+        setCategoryError(result.error ?? "作業分類を削除できませんでした。");
+        if (typeof result.usageCount === "number") {
+          setCustomCategories((current) => current.map((item) => item.name === name
+            ? { ...item, usageCount: result.usageCount ?? item.usageCount }
+            : item
+          ));
+        }
+        return;
+      }
+
+      setCategories((current) => current.filter((category) => category !== name));
+      setCustomCategories((current) => current.filter((item) => item.name !== name));
+    } catch {
+      setCategoryError("サーバーに接続できませんでした。");
+    } finally {
+      setDeletingCategory(null);
     }
   }
 
@@ -487,6 +536,60 @@ export default function DailyReportForm({
                             className="rounded border bg-white px-4 py-2 text-sm">
                             キャンセル
                           </button>
+                        </div>
+                        <div className="mt-4 border-t border-blue-200 pt-3">
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-slate-800">追加済みの個人分類</p>
+                            <span className="text-xs text-slate-500">{customCategories.length}件</span>
+                          </div>
+                          {customCategories.length === 0 ? (
+                            <p className="rounded-md bg-white/70 px-3 py-2 text-xs text-slate-500">
+                              追加した作業分類はまだありません。
+                            </p>
+                          ) : (
+                            <ul className="space-y-2">
+                              {customCategories.map((customCategory) => {
+                                const usedInCurrentForm = form.items.some(
+                                  (item) => item.category === customCategory.name
+                                );
+                                const cannotDelete = customCategory.usageCount > 0 || usedInCurrentForm;
+                                return (
+                                  <li key={customCategory.name}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-100 bg-white px-3 py-2">
+                                    <div className="min-w-0">
+                                      <p className="break-words text-sm font-medium text-slate-800">
+                                        {customCategory.name}
+                                      </p>
+                                      <p className="mt-0.5 text-xs text-slate-500">
+                                        {customCategory.usageCount > 0
+                                          ? `保存済み日報で使用：${customCategory.usageCount}件`
+                                          : usedInCurrentForm
+                                            ? "現在の入力で使用中"
+                                            : "未使用"}
+                                      </p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => deleteCategory(customCategory.name)}
+                                      disabled={savingCategory || deletingCategory !== null || cannotDelete}
+                                      className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400 disabled:hover:bg-white"
+                                    >
+                                      {deletingCategory === customCategory.name
+                                        ? "削除中..."
+                                        : customCategory.usageCount > 0
+                                          ? "日報で使用中"
+                                          : usedInCurrentForm
+                                            ? "入力中"
+                                            : "削除"}
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                          <p className="mt-2 text-xs leading-5 text-slate-500">
+                            保存済みの日報や現在の入力で使用中の分類は、データ保護のため削除できません。
+                          </p>
                         </div>
                         {categoryError && <p role="alert" className="mt-2 text-sm text-red-700">{categoryError}</p>}
                       </div>

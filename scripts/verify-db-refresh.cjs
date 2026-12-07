@@ -79,7 +79,65 @@ async function main() {
     );
     assert.equal(savedCategories[0]?.values[0]?.[0], "DB更新テスト分類");
 
-    console.log("Database cross-module refresh verification passed.");
+    // Verify the same usage count used by the work-category management screen.
+    const reportId = Number(
+      refreshedConnection.exec(
+        "SELECT id FROM daily_reports WHERE user_id = ? AND target_date = ?",
+        [userId, "2099-01-02"]
+      )[0]?.values[0]?.[0]
+    );
+    assert.ok(Number.isInteger(reportId) && reportId > 0, "saved report should be available");
+
+    refreshedConnection.run(
+      "INSERT INTO user_work_categories (user_id, name) VALUES (?, ?)",
+      [userId, "DB更新テスト使用中分類"]
+    );
+    refreshedConnection.run(
+      `INSERT INTO report_items
+        (daily_report_id, start_time, end_time, category, content)
+       VALUES (?, ?, ?, ?, ?)`,
+      [reportId, "09:00", "09:30", "DB更新テスト使用中分類", "category deletion guard test"]
+    );
+
+    const categoryUsages = refreshedConnection.exec(
+      `SELECT
+         uwc.name,
+         (
+           SELECT COUNT(*)
+           FROM report_items ri
+           INNER JOIN daily_reports dr ON dr.id = ri.daily_report_id
+           WHERE dr.user_id = uwc.user_id AND ri.category = uwc.name
+         ) AS usage_count
+       FROM user_work_categories uwc
+       WHERE uwc.user_id = ?
+       ORDER BY uwc.name`,
+      [userId]
+    );
+    const usageByName = new Map(
+      (categoryUsages[0]?.values ?? []).map((row) => [String(row[0]), Number(row[1])])
+    );
+    assert.equal(usageByName.get("DB更新テスト分類"), 0, "unused category should be deletable");
+    assert.equal(usageByName.get("DB更新テスト使用中分類"), 1, "used category should be protected");
+
+    // An unused personal category can be deleted without touching report data.
+    refreshedConnection.run(
+      "DELETE FROM user_work_categories WHERE user_id = ? AND name = ?",
+      [userId, "DB更新テスト分類"]
+    );
+    const remainingUnusedCategory = refreshedConnection.exec(
+      "SELECT COUNT(*) FROM user_work_categories WHERE user_id = ? AND name = ?",
+      [userId, "DB更新テスト分類"]
+    );
+    assert.equal(remainingUnusedCategory[0]?.values[0]?.[0], 0);
+
+    // A category referenced by an existing report must remain registered.
+    const protectedCategoryCount = refreshedConnection.exec(
+      "SELECT COUNT(*) FROM user_work_categories WHERE user_id = ? AND name = ?",
+      [userId, "DB更新テスト使用中分類"]
+    );
+    assert.equal(protectedCategoryCount[0]?.values[0]?.[0], 1);
+
+    console.log("Database refresh and work-category deletion verification passed.");
   } finally {
     process.chdir(projectRoot);
     fs.rmSync(temporaryRoot, { recursive: true, force: true });
