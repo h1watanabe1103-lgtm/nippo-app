@@ -69,7 +69,7 @@ export default function UserManagement({ users }: { users: UserRecord[] }) {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-xl border bg-white p-5">
+      <section className="app-form-section rounded-xl border bg-white p-5">
         <h2 className="text-lg font-semibold">新しい名前を登録</h2>
         <p className="mt-1 text-sm text-slate-500">氏名は50文字以内で入力してください。</p>
         <form onSubmit={createUser} className="mt-4 flex flex-col gap-3 sm:flex-row">
@@ -95,7 +95,7 @@ export default function UserManagement({ users }: { users: UserRecord[] }) {
         </form>
       </section>
 
-      <section className="rounded-xl border bg-white p-5">
+      <section className="app-form-section rounded-xl border bg-white p-5">
         <h2 className="text-lg font-semibold">登録済みの名前</h2>
         {users.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">登録済みの名前はありません。上のフォームから登録してください。</p>
