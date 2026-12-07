@@ -127,7 +127,7 @@ export default async function DailyReportListPage({
         </section>
 
         {selectedUser && (
-          <section className="dashboard-overview-grid mb-6" aria-label="保存状況の概要">
+          <div className="dashboard-overview-grid mb-6" role="group" aria-label="保存状況の概要">
             <article className="dashboard-stat-card">
               <span className="dashboard-stat-icon is-blue" aria-hidden="true">日</span>
               <div>
@@ -152,7 +152,7 @@ export default async function DailyReportListPage({
                 </span>
               </div>
             </article>
-          </section>
+          </div>
         )}
 
         {selectedUser && (
