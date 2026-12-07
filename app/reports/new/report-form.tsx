@@ -405,48 +405,17 @@ export default function DailyReportForm({
             </section>
 
             <section className="rounded-xl border bg-white p-5">
-              <div className="mb-4 flex items-center justify-between gap-3">
+              <div className="sticky top-0 z-20 -mx-5 -mt-5 mb-4 flex items-center justify-between gap-3 rounded-t-xl border-b bg-white/95 px-5 pb-3 pt-5 backdrop-blur">
                 <div>
                   <h2 className="font-semibold">作業行</h2>
                   <p className="mt-1 text-xs text-slate-500">08:00〜24:00を15分単位で入力できます。作業内容は任意です。</p>
                 </div>
                 <button type="button" onClick={() => setForm((v) => ({ ...v, items: [...v.items, newRow()] }))}
                   disabled={form.items.length >= 64}
-                  className="rounded bg-blue-50 px-3 py-2 text-sm text-blue-700 disabled:cursor-not-allowed disabled:opacity-40">
+                  className="shrink-0 rounded bg-blue-50 px-3 py-2 text-sm text-blue-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-40">
                   {form.items.length >= 64 ? "最大64行です" : "＋ 作業行を追加"}
                 </button>
               </div>
-              {categoryTargetRowId && (
-                <div className="no-print mb-4 rounded-lg border border-blue-200 bg-blue-50 p-4">
-                  <p className="mb-1 text-sm font-semibold">新しい作業分類を追加</p>
-                  <p className="mb-3 text-xs text-slate-600">
-                    {userName || "選択中の社員"}さん用の分類として登録されます。
-                  </p>
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                      type="text"
-                      maxLength={30}
-                      value={newCategoryName}
-                      onChange={(e) => setNewCategoryName(e.target.value)}
-                      placeholder="例：受託業務"
-                      className="min-w-0 flex-1 rounded border bg-white p-2 text-sm"
-                    />
-                    <button type="button" onClick={addCategory} disabled={savingCategory}
-                      className="rounded bg-blue-700 px-4 py-2 text-sm text-white disabled:opacity-50">
-                      {savingCategory ? "追加中..." : "追加する"}
-                    </button>
-                    <button type="button" onClick={() => {
-                      setCategoryTargetRowId(null);
-                      setNewCategoryName("");
-                      setCategoryError("");
-                    }} disabled={savingCategory}
-                      className="rounded border bg-white px-4 py-2 text-sm">
-                      キャンセル
-                    </button>
-                  </div>
-                  {categoryError && <p role="alert" className="mt-2 text-sm text-red-700">{categoryError}</p>}
-                </div>
-              )}
               <div className="space-y-4">
                 {form.items.map((row, index) => (
                   <div key={row.id} className="rounded-lg border bg-slate-50 p-4">
@@ -491,6 +460,37 @@ export default function DailyReportForm({
                         </div>
                       </div>
                     </div>
+                    {categoryTargetRowId === row.id && (
+                      <div className="no-print mt-3 rounded-lg border border-blue-200 bg-blue-50 p-4">
+                        <p className="mb-1 text-sm font-semibold">新しい作業分類を追加</p>
+                        <p className="mb-3 text-xs text-slate-600">
+                          {userName || "選択中の社員"}さん用の分類として登録されます。
+                        </p>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <input
+                            type="text"
+                            maxLength={30}
+                            value={newCategoryName}
+                            onChange={(e) => setNewCategoryName(e.target.value)}
+                            placeholder="例：受託業務"
+                            className="min-w-0 flex-1 rounded border bg-white p-2 text-sm"
+                          />
+                          <button type="button" onClick={addCategory} disabled={savingCategory}
+                            className="rounded bg-blue-700 px-4 py-2 text-sm text-white disabled:opacity-50">
+                            {savingCategory ? "追加中..." : "追加する"}
+                          </button>
+                          <button type="button" onClick={() => {
+                            setCategoryTargetRowId(null);
+                            setNewCategoryName("");
+                            setCategoryError("");
+                          }} disabled={savingCategory}
+                            className="rounded border bg-white px-4 py-2 text-sm">
+                            キャンセル
+                          </button>
+                        </div>
+                        {categoryError && <p role="alert" className="mt-2 text-sm text-red-700">{categoryError}</p>}
+                      </div>
+                    )}
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
                       <label className="text-sm">作業内容
                         <textarea rows={2} value={row.content}
