@@ -73,24 +73,10 @@ export default async function DailyReportListPage({
     <main className="app-page min-h-screen bg-slate-50 p-6 text-slate-900 sm:p-8">
       <AppNavigation activePage="list" userId={selectedUser?.id} />
       <div className="mx-auto max-w-6xl">
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="app-page-eyebrow">REPORT MANAGEMENT</p>
-            <h1>日報・業務計画書一覧</h1>
-            <p className="mt-2 text-sm text-slate-500">社員ごとの提出状況を確認し、日報や業務計画書を作成できます。</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {selectedUser && (
-              <>
-                <Link href={`/plans${userQuery}`} className="rounded-lg border border-emerald-700 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800">
-                  業務計画書を作成
-                </Link>
-                <Link href={`/reports/new${userQuery}`} className="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">
-                  ＋ 新規日報作成
-                </Link>
-              </>
-            )}
-          </div>
+        <header className="mb-6">
+          <p className="app-page-eyebrow">REPORT MANAGEMENT</p>
+          <h1>日報・業務計画書一覧</h1>
+          <p className="mt-2 text-sm text-slate-500">社員ごとの提出状況を確認し、日報や業務計画書を作成できます。</p>
         </header>
 
         <section className="mb-6 rounded-xl border bg-white p-5">
@@ -118,6 +104,43 @@ export default async function DailyReportListPage({
             名前の追加・変更は「名前の設定・管理」から行えます。現在はログイン認証や社員ごとのアクセス制限はありません。
           </p>
         </section>
+
+        {selectedUser && (
+          <section className="home-create-section mb-6 rounded-xl border bg-white p-5" aria-labelledby="home-create-title">
+            <div className="home-create-heading">
+              <div>
+                <p className="app-page-eyebrow">QUICK ACTIONS</p>
+                <h2 id="home-create-title">新しく作成する</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {selectedUser.name} さんの書類を作成します。作りたいものを選択してください。
+                </p>
+              </div>
+              <span className="home-create-target">作成対象：{selectedUser.name}</span>
+            </div>
+
+            <div className="home-create-grid">
+              <Link href={`/reports/new${userQuery}`} className="home-create-card">
+                <span className="home-create-icon" aria-hidden="true">日</span>
+                <span className="home-create-copy">
+                  <span className="home-create-label">DAILY REPORT</span>
+                  <strong>作業日報を作成</strong>
+                  <span className="home-create-description">その日の作業時間や作業内容を記録します。</span>
+                </span>
+                <span className="home-create-arrow" aria-hidden="true">→</span>
+              </Link>
+
+              <Link href={`/plans${userQuery}`} className="home-create-card">
+                <span className="home-create-icon" aria-hidden="true">予</span>
+                <span className="home-create-copy">
+                  <span className="home-create-label">BUSINESS PLAN</span>
+                  <strong>業務計画書を作成</strong>
+                  <span className="home-create-description">これから行う業務や予定を登録します。</span>
+                </span>
+                <span className="home-create-arrow" aria-hidden="true">→</span>
+              </Link>
+            </div>
+          </section>
+        )}
 
         <section className="overflow-x-auto rounded-xl border bg-white">
           <table className="w-full min-w-[760px] text-left text-sm">
