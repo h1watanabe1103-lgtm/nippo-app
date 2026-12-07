@@ -379,7 +379,7 @@ export default function BusinessPlanForm({
 
           {PLAN_TIME_BANDS.map((band) => (
             <section key={band.id} className="no-print rounded-xl border bg-white p-5">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="sticky top-[116px] z-20 -mx-5 -mt-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-t-xl border-b bg-white/95 px-5 pb-3 pt-5 backdrop-blur md:top-[88px]">
                 <div>
                   <h2 className="font-semibold">{band.label}（{band.start}〜{band.end}）</h2>
                   <p className="text-xs text-slate-500">{form.slots[band.id].length}/6行</p>
