@@ -7,7 +7,6 @@ import {
   WORK_CATEGORIES,
   type DailyReportInput,
   type UserOption,
-  type WorkCategory,
   type WorkRow,
 } from "@/types/daily-report";
 
@@ -65,11 +64,13 @@ export default function DailyReportForm({
   users,
   initialDate,
   initialUserId,
+  initialCategories,
   copyFrom,
 }: {
   users: UserOption[];
   initialDate?: string;
   initialUserId?: number;
+  initialCategories: string[];
   copyFrom?: string;
 }) {
   const [form, setForm] = useState<DailyReportInput>(() => ({
@@ -88,6 +89,41 @@ export default function DailyReportForm({
     Boolean((initialDate ?? today()) && (initialUserId ?? users[0]?.id ?? 0) > 0)
   );
   const [hasExistingReport, setHasExistingReport] = useState(false);
+  const [categories, setCategories] = useState<string[]>(initialCategories);
+  const [categoryTargetRowId, setCategoryTargetRowId] = useState<string | null>(null);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [categoryError, setCategoryError] = useState("");
+  const [savingCategory, setSavingCategory] = useState(false);
+
+  // 選択中の社員に登録された作業分類を読み込みます。
+  useEffect(() => {
+    if (form.userId <= 0) return;
+
+    const controller = new AbortController();
+    let active = true;
+    fetch(`/api/work-categories?userId=${encodeURIComponent(String(form.userId))}`, {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const result = await response.json() as { categories?: string[]; error?: string };
+        if (!response.ok) throw new Error(result.error ?? "作業分類を読み込めませんでした。");
+        return result;
+      })
+      .then((result) => {
+        if (active) setCategories(result.categories ?? [...WORK_CATEGORIES]);
+      })
+      .catch((error: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setCategories([...WORK_CATEGORIES]);
+        setCategoryError(error instanceof Error ? error.message : "作業分類を読み込めませんでした。");
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [form.userId]);
 
   // 編集時は選択日、複製時は複製元の日付から保存済みの日報を読み込みます。
   const lookupDate = copyFrom ?? form.targetDate;
@@ -202,6 +238,10 @@ export default function DailyReportForm({
     setLoadingExisting(Boolean(form.targetDate && userId > 0));
     setHasExistingReport(false);
     setErrors([]);
+    setCategories([...WORK_CATEGORIES]);
+    setCategoryTargetRowId(null);
+    setNewCategoryName("");
+    setCategoryError("");
     setForm((current) => ({
       ...current,
       userId,
@@ -211,6 +251,43 @@ export default function DailyReportForm({
       lateEarlyOutMinutes: 0,
       items: [newRow()],
     }));
+  }
+
+  async function addCategory() {
+    const name = newCategoryName.trim();
+    if (!name) {
+      setCategoryError("追加する作業分類を入力してください。");
+      return;
+    }
+    if (!categoryTargetRowId) return;
+
+    setSavingCategory(true);
+    setCategoryError("");
+    try {
+      const response = await fetch("/api/work-categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: form.userId, name }),
+      });
+      const result = await response.json() as { category?: string; error?: string };
+      if (!response.ok || typeof result.category !== "string") {
+        setCategoryError(result.error ?? "作業分類を追加できませんでした。");
+        return;
+      }
+
+      const addedCategory = result.category;
+      setCategories((current) => current.includes(addedCategory)
+        ? current
+        : [...current, addedCategory]
+      );
+      updateRow(categoryTargetRowId, { category: addedCategory });
+      setNewCategoryName("");
+      setCategoryTargetRowId(null);
+    } catch {
+      setCategoryError("サーバーに接続できませんでした。");
+    } finally {
+      setSavingCategory(false);
+    }
   }
 
   async function exportExcel() {
@@ -339,6 +416,37 @@ export default function DailyReportForm({
                   {form.items.length >= 64 ? "最大64行です" : "＋ 作業行を追加"}
                 </button>
               </div>
+              {categoryTargetRowId && (
+                <div className="no-print mb-4 rounded-lg border border-blue-200 bg-blue-50 p-4">
+                  <p className="mb-1 text-sm font-semibold">新しい作業分類を追加</p>
+                  <p className="mb-3 text-xs text-slate-600">
+                    {userName || "選択中の社員"}さん用の分類として登録されます。
+                  </p>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="text"
+                      maxLength={30}
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      placeholder="例：受託業務"
+                      className="min-w-0 flex-1 rounded border bg-white p-2 text-sm"
+                    />
+                    <button type="button" onClick={addCategory} disabled={savingCategory}
+                      className="rounded bg-blue-700 px-4 py-2 text-sm text-white disabled:opacity-50">
+                      {savingCategory ? "追加中..." : "追加する"}
+                    </button>
+                    <button type="button" onClick={() => {
+                      setCategoryTargetRowId(null);
+                      setNewCategoryName("");
+                      setCategoryError("");
+                    }} disabled={savingCategory}
+                      className="rounded border bg-white px-4 py-2 text-sm">
+                      キャンセル
+                    </button>
+                  </div>
+                  {categoryError && <p role="alert" className="mt-2 text-sm text-red-700">{categoryError}</p>}
+                </div>
+              )}
               <div className="space-y-4">
                 {form.items.map((row, index) => (
                   <div key={row.id} className="rounded-lg border bg-slate-50 p-4">
@@ -365,12 +473,23 @@ export default function DailyReportForm({
                           {END_TIME_OPTIONS.map((time) => <option key={time} value={time}>{time}</option>)}
                         </select>
                       </label>
-                      <label className="text-sm">作業分類 *
-                        <select value={row.category} onChange={(e) => updateRow(row.id, { category: e.target.value as WorkCategory })}
-                          className="mt-1 block w-full rounded border bg-white p-2">
-                          {WORK_CATEGORIES.map((category) => <option key={category}>{category}</option>)}
-                        </select>
-                      </label>
+                      <div className="text-sm">
+                        <label htmlFor={`category-${row.id}`}>作業分類 *</label>
+                        <div className="mt-1 flex gap-2">
+                          <select id={`category-${row.id}`} value={row.category}
+                            onChange={(e) => updateRow(row.id, { category: e.target.value })}
+                            className="min-w-0 flex-1 rounded border bg-white p-2">
+                            {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+                          </select>
+                          <button type="button" onClick={() => {
+                            setCategoryTargetRowId(row.id);
+                            setNewCategoryName("");
+                            setCategoryError("");
+                          }} className="shrink-0 rounded border bg-white px-3 text-xs text-blue-700">
+                            ＋追加
+                          </button>
+                        </div>
+                      </div>
                     </div>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
                       <label className="text-sm">作業内容

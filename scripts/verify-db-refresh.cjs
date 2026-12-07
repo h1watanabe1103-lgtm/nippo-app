@@ -53,6 +53,11 @@ async function main() {
     assert.ok(Number.isInteger(userId) && userId > 0, "test employee should be created");
 
     secondConnection.run(
+      "INSERT INTO user_work_categories (user_id, name) VALUES (?, ?)",
+      [userId, "DB更新テスト分類"]
+    );
+
+    secondConnection.run(
       "INSERT INTO daily_reports (user_id, target_date, reflection, report_status) VALUES (?, ?, ?, 'saved')",
       [userId, "2099-01-02", "cross-module DB refresh test"]
     );
@@ -67,6 +72,12 @@ async function main() {
     );
     assert.equal(savedRows[0]?.values[0]?.[0], "2099-01-02");
     assert.equal(savedRows[0]?.values[0]?.[1], "cross-module DB refresh test");
+
+    const savedCategories = refreshedConnection.exec(
+      "SELECT name FROM user_work_categories WHERE user_id = ?",
+      [userId]
+    );
+    assert.equal(savedCategories[0]?.values[0]?.[0], "DB更新テスト分類");
 
     console.log("Database cross-module refresh verification passed.");
   } finally {

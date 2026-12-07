@@ -1,6 +1,7 @@
 export const WORK_CATEGORIES = ["設計", "開発", "テスト", "調査", "会議", "お客様対応", "面談", "顔合せ", "その他"] as const;
 
-export type WorkCategory = (typeof WORK_CATEGORIES)[number];
+// 標準分類に加えて、社員ごとに登録した任意の分類も扱います。
+export type WorkCategory = string;
 
 export interface WorkRow {
   id: string;
