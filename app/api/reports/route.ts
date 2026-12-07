@@ -1,6 +1,6 @@
 import { getDb, saveDb } from "@/lib/db";
 import { validateDailyReport } from "@/lib/report-calculations";
-import type { DailyReportInput, WorkRow } from "@/types/daily-report";
+import { WORK_CATEGORIES, type DailyReportInput, type WorkRow } from "@/types/daily-report";
 
 export const runtime = "nodejs";
 
@@ -159,6 +159,29 @@ export async function POST(request: Request) {
     }
     if (!userExists) {
       return Response.json({ error: "選択された社員が見つかりません。" }, { status: 400 });
+    }
+
+    // 標準分類と、選択中の社員に登録された分類だけを保存できます。
+    const allowedCategories = new Set<string>(WORK_CATEGORIES);
+    const categoryStatement = db.prepare(
+      "SELECT name FROM user_work_categories WHERE user_id = ?"
+    );
+    try {
+      categoryStatement.bind([body.userId]);
+      while (categoryStatement.step()) {
+        const row = categoryStatement.getAsObject() as Record<string, unknown>;
+        allowedCategories.add(String(row.name ?? ""));
+      }
+    } finally {
+      categoryStatement.free();
+    }
+    const invalidCategoryIndex = body.items.findIndex(
+      (item) => !allowedCategories.has(item.category)
+    );
+    if (invalidCategoryIndex >= 0) {
+      return Response.json({
+        error: `${invalidCategoryIndex + 1}行目：選択中の社員に登録されていない作業分類です。`,
+      }, { status: 400 });
     }
 
     db.run("BEGIN TRANSACTION");
