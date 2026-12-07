@@ -34,7 +34,7 @@ export async function GET(request: Request) {
       return Response.json({ error: "指定された社員が見つかりません。" }, { status: 404 });
     }
 
-    const categories = [...WORK_CATEGORIES];
+    const categories: string[] = [...WORK_CATEGORIES];
     const statement = db.prepare(
       "SELECT name FROM user_work_categories WHERE user_id = ? ORDER BY id"
     );
