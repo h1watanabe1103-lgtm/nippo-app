@@ -97,15 +97,13 @@ export default function DailyReportForm({
 
   // 選択中の社員に登録された作業分類を読み込みます。
   useEffect(() => {
-    if (form.userId <= 0) {
-      setCategories([...WORK_CATEGORIES]);
-      return;
-    }
+    if (form.userId <= 0) return;
 
     const controller = new AbortController();
     let active = true;
     fetch(`/api/work-categories?userId=${encodeURIComponent(String(form.userId))}`, {
       signal: controller.signal,
+      cache: "no-store",
     })
       .then(async (response) => {
         const result = await response.json() as { categories?: string[]; error?: string };
