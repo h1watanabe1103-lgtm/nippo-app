@@ -24,12 +24,13 @@ export default async function UserManagementPage() {
     <main className="app-page min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6">
       <AppNavigation activePage="users" />
       <div className="mx-auto max-w-3xl">
-        <header className="mb-6">
-          <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
-          <h1 className="mt-4 text-2xl font-bold">名前の設定・管理</h1>
-          <p className="mt-2 text-sm text-slate-600">
-            日報・業務計画書で使用する氏名を登録・変更できます。
-          </p>
+        <header className="app-page-heading mb-6">
+          <div>
+            <p className="app-page-eyebrow">EMPLOYEE SETTINGS</p>
+            <h1>名前の設定・管理</h1>
+            <p className="mt-2 text-sm text-slate-600">日報・業務計画書で使用する氏名を登録・変更できます。</p>
+          </div>
+          <Link href="/" className="dashboard-back-link">← 日報一覧へ戻る</Link>
         </header>
         <section className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
           <p className="font-semibold">利用上の注意</p>
