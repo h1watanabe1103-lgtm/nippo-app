@@ -1,4 +1,5 @@
 import Link from "next/link";
+import AppNavigation from "@/components/app-navigation";
 import { getDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -69,17 +70,16 @@ export default async function DailyReportListPage({
   const userQuery = selectedUser ? `?userId=${selectedUser.id}` : "";
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6 text-slate-900 sm:p-8">
+    <main className="app-page min-h-screen bg-slate-50 p-6 text-slate-900 sm:p-8">
+      <AppNavigation activePage="list" userId={selectedUser?.id} />
       <div className="mx-auto max-w-6xl">
         <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold">社内日報・業務計画システム</h1>
-            <p className="text-sm text-slate-500">日報一覧・業務計画書一覧</p>
+            <p className="app-page-eyebrow">REPORT MANAGEMENT</p>
+            <h1>日報・業務計画書一覧</h1>
+            <p className="mt-2 text-sm text-slate-500">社員ごとの提出状況を確認し、日報や業務計画書を作成できます。</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link href="/users" className="rounded-lg border bg-white px-4 py-2 text-sm font-semibold text-slate-700">
-              名前の設定・管理
-            </Link>
             {selectedUser && (
               <>
                 <Link href={`/plans${userQuery}`} className="rounded-lg border border-emerald-700 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800">
@@ -94,6 +94,7 @@ export default async function DailyReportListPage({
         </header>
 
         <section className="mb-6 rounded-xl border bg-white p-5">
+          <h2 className="mb-4">表示する社員</h2>
           <form action="/" method="get" className="flex flex-wrap items-end gap-3">
             <label className="min-w-56 flex-1 text-sm font-semibold">
               利用する社員を選択

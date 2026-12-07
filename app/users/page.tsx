@@ -1,4 +1,5 @@
 import Link from "next/link";
+import AppNavigation from "@/components/app-navigation";
 import { getDb } from "@/lib/db";
 import UserManagement from "./user-management";
 
@@ -20,7 +21,8 @@ export default async function UserManagementPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6">
+    <main className="app-page min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6">
+      <AppNavigation activePage="users" />
       <div className="mx-auto max-w-3xl">
         <header className="mb-6">
           <Link href="/" className="text-sm text-blue-700 hover:underline">← 日報一覧に戻る</Link>
