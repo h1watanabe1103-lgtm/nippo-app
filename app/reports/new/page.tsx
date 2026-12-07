@@ -42,7 +42,7 @@ export default async function NewDailyReportPage({
     ? requestedUserId
     : users[0]?.id;
 
-  const initialCategories = [...WORK_CATEGORIES];
+  const initialCategories: string[] = [...WORK_CATEGORIES];
   if (initialUserId !== undefined) {
     const categoryStatement = db.prepare(
       "SELECT name FROM user_work_categories WHERE user_id = ? ORDER BY id"
