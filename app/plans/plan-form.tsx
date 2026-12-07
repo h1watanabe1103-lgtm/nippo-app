@@ -321,7 +321,7 @@ export default function BusinessPlanForm({
         )}
 
         <form onSubmit={savePlan} className="space-y-5">
-          <section className="no-print grid gap-4 rounded-xl border bg-white p-5 sm:grid-cols-2">
+          <section className="app-form-section no-print grid gap-4 rounded-xl border bg-white p-5 sm:grid-cols-2">
             <label className="text-sm font-medium">
               提出日 *
               <input type="date" required value={form.targetDate}
@@ -344,7 +344,7 @@ export default function BusinessPlanForm({
             </label>
           </section>
 
-          <section className="no-print rounded-xl border bg-white p-5">
+          <section className="app-form-section no-print rounded-xl border bg-white p-5">
             <h2 className="mb-3 font-semibold">KPI</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm">
@@ -378,7 +378,7 @@ export default function BusinessPlanForm({
           </div>
 
           {PLAN_TIME_BANDS.map((band) => (
-            <section key={band.id} className="no-print rounded-xl border bg-white p-5">
+            <section key={band.id} className="app-form-section app-plan-band no-print rounded-xl border bg-white p-5">
               <div className="sticky top-[116px] z-20 -mx-5 -mt-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-t-xl border-b bg-white/95 px-5 pb-3 pt-5 backdrop-blur md:top-[88px]">
                 <div>
                   <h2 className="font-semibold">{band.label}（{band.start}〜{band.end}）</h2>
@@ -393,7 +393,7 @@ export default function BusinessPlanForm({
 
               <div className="space-y-3">
                 {form.slots[band.id].map((task, index) => (
-                  <div key={task.id} className="app-item-card rounded-lg border bg-slate-50 p-3">
+                  <div key={task.id} className="app-item-card app-work-row rounded-lg border bg-slate-50 p-3">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-sm font-semibold">作業 {index + 1}</span>
                       <button type="button" onClick={() => removeTask(band.id, task.id)}
