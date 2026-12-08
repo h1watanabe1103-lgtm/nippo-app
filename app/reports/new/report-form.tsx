@@ -142,10 +142,7 @@ export default function DailyReportForm({
 
   // 社員ごとに登録された作業テンプレートを読み込みます。
   useEffect(() => {
-    if (form.userId <= 0) {
-      setSavedWorkItems([]);
-      return;
-    }
+    if (form.userId <= 0) return;
 
     const controller = new AbortController();
     let active = true;
