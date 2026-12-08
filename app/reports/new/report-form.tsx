@@ -10,6 +10,7 @@ import {
   type UserOption,
   type WorkRow,
 } from "@/types/daily-report";
+import type { SavedWorkItem } from "@/types/saved-work-item";
 
 function newRow(): WorkRow {
   return {
@@ -97,6 +98,10 @@ export default function DailyReportForm({
   const [categoryError, setCategoryError] = useState("");
   const [savingCategory, setSavingCategory] = useState(false);
   const [deletingCategory, setDeletingCategory] = useState<string | null>(null);
+  const [savedWorkItems, setSavedWorkItems] = useState<SavedWorkItem[]>([]);
+  const [selectedSavedWorkId, setSelectedSavedWorkId] = useState("");
+  const [loadingSavedWorkItems, setLoadingSavedWorkItems] = useState(false);
+  const [savedWorkError, setSavedWorkError] = useState("");
 
   // 選択中の社員に登録された作業分類を読み込みます。
   useEffect(() => {
@@ -127,6 +132,49 @@ export default function DailyReportForm({
         setCategories([...WORK_CATEGORIES]);
         setCustomCategories([]);
         setCategoryError(error instanceof Error ? error.message : "作業分類を読み込めませんでした。");
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [form.userId]);
+
+  // 社員ごとに登録された作業テンプレートを読み込みます。
+  useEffect(() => {
+    if (form.userId <= 0) {
+      setSavedWorkItems([]);
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+    setLoadingSavedWorkItems(true);
+    setSavedWorkError("");
+    fetch(`/api/saved-work-items?userId=${encodeURIComponent(String(form.userId))}`, {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const result = await response.json() as {
+          items?: SavedWorkItem[];
+          error?: string;
+        };
+        if (!response.ok) throw new Error(result.error ?? "登録済み作業を読み込めませんでした。");
+        return result;
+      })
+      .then((result) => {
+        if (!active) return;
+        setSavedWorkItems(result.items ?? []);
+        setSelectedSavedWorkId("");
+      })
+      .catch((cause: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setSavedWorkItems([]);
+        setSavedWorkError(cause instanceof Error ? cause.message : "登録済み作業を読み込めませんでした。");
+      })
+      .finally(() => {
+        if (active) setLoadingSavedWorkItems(false);
       });
 
     return () => {
@@ -340,6 +388,24 @@ export default function DailyReportForm({
     }
   }
 
+  function addSavedWorkItem() {
+    const savedItem = savedWorkItems.find((item) => String(item.id) === selectedSavedWorkId);
+    if (!savedItem || form.items.length >= 64) return;
+
+    const row: WorkRow = {
+      id: `row-${Date.now()}-${Math.random()}`,
+      startTime: savedItem.startTime,
+      endTime: savedItem.endTime,
+      category: savedItem.category,
+      content: savedItem.content,
+      deliverable: savedItem.deliverable,
+      isCompleted: savedItem.isCompleted,
+      issueAndAction: savedItem.issueAndAction,
+    };
+    setForm((current) => ({ ...current, items: [...current.items, row] }));
+    setSelectedSavedWorkId("");
+  }
+
   async function exportExcel() {
     setExporting(true);
     setErrors([]);
@@ -465,6 +531,44 @@ export default function DailyReportForm({
                   {form.items.length >= 64 ? "最大64行です" : "＋ 作業行を追加"}
                 </button>
               </div>
+              <div className="mb-4 rounded-lg border border-blue-100 bg-blue-50 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-800">登録済み作業から追加</p>
+                    <p className="mt-1 text-xs text-slate-600">登録した時間・作業分類・作業内容などを、作業行にまとめて反映します。</p>
+                  </div>
+                  <Link href={`/tasks?userId=${form.userId}`}
+                    className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100">
+                    作業を登録・管理
+                  </Link>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <select value={selectedSavedWorkId}
+                    onChange={(event) => setSelectedSavedWorkId(event.target.value)}
+                    disabled={loadingSavedWorkItems || savedWorkItems.length === 0 || form.items.length >= 64}
+                    className="min-w-0 flex-1 rounded-lg border bg-white p-2.5 text-sm disabled:bg-slate-100">
+                    <option value="">
+                      {loadingSavedWorkItems
+                        ? "登録済み作業を読み込み中..."
+                        : savedWorkItems.length === 0
+                          ? "登録済み作業はありません"
+                          : "追加する作業を選択してください"}
+                    </option>
+                    {savedWorkItems.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}（{item.startTime}〜{item.endTime}／{item.category}）
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" onClick={addSavedWorkItem}
+                    disabled={!selectedSavedWorkId || form.items.length >= 64}
+                    className="shrink-0 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
+                    選択した作業を追加
+                  </button>
+                </div>
+                {savedWorkError && <p role="alert" className="mt-2 text-xs text-red-700">{savedWorkError}</p>}
+                {form.items.length >= 64 && <p className="mt-2 text-xs text-amber-700">作業行は最大64行です。</p>}
+              </div>
               <div className="space-y-4">
                 {form.items.map((row, index) => (
                   <div key={row.id} className="app-item-card app-work-row rounded-lg border bg-slate-50 p-4">
@@ -562,7 +666,7 @@ export default function DailyReportForm({
                                       </p>
                                       <p className="mt-0.5 text-xs text-slate-500">
                                         {customCategory.usageCount > 0
-                                          ? `保存済み日報で使用：${customCategory.usageCount}件`
+                                          ? `保存済みの日報・登録済み作業で使用：${customCategory.usageCount}件`
                                           : usedInCurrentForm
                                             ? "現在の入力で使用中"
                                             : "未使用"}
