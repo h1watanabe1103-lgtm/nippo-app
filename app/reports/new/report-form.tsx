@@ -402,6 +402,9 @@ export default function DailyReportForm({
       isCompleted: savedItem.isCompleted,
       issueAndAction: savedItem.issueAndAction,
     };
+    setCategories((current) => current.includes(savedItem.category)
+      ? current
+      : [...current, savedItem.category]);
     setForm((current) => ({ ...current, items: [...current.items, row] }));
     setSelectedSavedWorkId("");
   }
