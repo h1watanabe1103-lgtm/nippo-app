@@ -146,8 +146,6 @@ export default function DailyReportForm({
 
     const controller = new AbortController();
     let active = true;
-    setLoadingSavedWorkItems(true);
-    setSavedWorkError("");
     fetch(`/api/saved-work-items?userId=${encodeURIComponent(String(form.userId))}`, {
       signal: controller.signal,
       cache: "no-store",
@@ -295,6 +293,10 @@ export default function DailyReportForm({
     setErrors([]);
     setCategories([...WORK_CATEGORIES]);
     setCustomCategories([]);
+    setLoadingSavedWorkItems(userId > 0);
+    setSavedWorkItems([]);
+    setSelectedSavedWorkId("");
+    setSavedWorkError("");
     setCategoryTargetRowId(null);
     setNewCategoryName("");
     setCategoryError("");
