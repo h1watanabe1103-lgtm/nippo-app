@@ -57,8 +57,6 @@ export default function SavedWorkManager({ users, initialUserId }: Props) {
 
     const controller = new AbortController();
     let active = true;
-    setLoading(true);
-    setError("");
     fetch(`/api/saved-work-items?userId=${encodeURIComponent(String(userId))}`, {
       signal: controller.signal,
       cache: "no-store",
@@ -190,10 +188,14 @@ export default function SavedWorkManager({ users, initialUserId }: Props) {
           <label className="text-sm font-semibold">
             登録する社員
             <select value={userId} onChange={(event) => {
-              setUserId(Number(event.target.value));
+              const nextUserId = Number(event.target.value);
+              setUserId(nextUserId);
+              setLoading(nextUserId > 0);
               setItems([]);
+              setCategories([]);
               setEditingId(null);
               setForm(emptyForm());
+              setError("");
               setMessage("");
             }} className="mt-1 block w-full rounded-lg border bg-white p-2.5 font-normal">
               {users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
