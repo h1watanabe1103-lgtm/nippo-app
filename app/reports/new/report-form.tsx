@@ -25,6 +25,18 @@ function newRow(): WorkRow {
   };
 }
 
+/** 開始時刻の早い順に並べ、未入力の行は最後に置きます。 */
+function sortWorkRowsByStartTime(rows: WorkRow[]): WorkRow[] {
+  return [...rows].sort((a, b) => {
+    const aStart = timeToMinutes(a.startTime);
+    const bStart = timeToMinutes(b.startTime);
+
+    if (aStart === null) return bStart === null ? 0 : 1;
+    if (bStart === null) return -1;
+    return aStart - bStart;
+  });
+}
+
 function today(): string {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -220,7 +232,9 @@ export default function DailyReportForm({
               earlyMinutes: Number(report.earlyMinutes ?? 0),
               overtimeMinutes: Number(report.overtimeMinutes ?? 0),
               lateEarlyOutMinutes: Number(report.lateEarlyOutMinutes),
-              items: report.items.length > 0 ? report.items : [newRow()],
+              items: report.items.length > 0
+                ? sortWorkRowsByStartTime(report.items)
+                : [newRow()],
             };
           });
           setHasExistingReport(!copyFrom);
@@ -261,7 +275,9 @@ export default function DailyReportForm({
   function updateRow(id: string, changes: Partial<WorkRow>) {
     setForm((current) => ({
       ...current,
-      items: current.items.map((row) => row.id === id ? { ...row, ...changes } : row),
+      items: sortWorkRowsByStartTime(
+        current.items.map((row) => row.id === id ? { ...row, ...changes } : row)
+      ),
     }));
   }
 
@@ -404,7 +420,10 @@ export default function DailyReportForm({
     setCategories((current) => current.includes(savedItem.category)
       ? current
       : [...current, savedItem.category]);
-    setForm((current) => ({ ...current, items: [...current.items, row] }));
+    setForm((current) => ({
+      ...current,
+      items: sortWorkRowsByStartTime([...current.items, row]),
+    }));
     setSelectedSavedWorkId("");
   }
 
