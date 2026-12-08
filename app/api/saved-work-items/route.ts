@@ -85,7 +85,7 @@ function findUser(db: Awaited<ReturnType<typeof getDb>>, userId: number): boolea
 }
 
 function getAllowedCategories(db: Awaited<ReturnType<typeof getDb>>, userId: number): string[] {
-  const categories = [...WORK_CATEGORIES];
+  const categories: string[] = [...WORK_CATEGORIES];
   const statement = db.prepare(
     "SELECT name FROM user_work_categories WHERE user_id = ? ORDER BY id"
   );
