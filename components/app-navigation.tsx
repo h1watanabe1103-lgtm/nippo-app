@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-type ActivePage = "list" | "report" | "plan" | "users";
+type ActivePage = "list" | "report" | "plan" | "tasks" | "users";
 
 export default function AppNavigation({
   activePage,
@@ -16,6 +16,7 @@ export default function AppNavigation({
   const links: Array<{ href: string; label: string; page: ActivePage }> = [
     { href: `/${userQuery}`, label: "日報一覧", page: "list" },
     { href: `/reports/new${userQuery}`, label: "日報入力", page: "report" },
+    { href: `/tasks${userQuery}`, label: "作業登録", page: "tasks" },
     { href: `/plans${userQuery}`, label: "業務計画書", page: "plan" },
     { href: "/users", label: "名前管理", page: "users" },
   ];

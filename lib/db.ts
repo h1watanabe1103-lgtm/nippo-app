@@ -137,6 +137,32 @@ export async function getDb(): Promise<Database> {
     schemaChanged = true;
   }
 
+  // 社員ごとに繰り返し利用する作業テンプレートを保存します。
+  const savedWorkTable = database.exec(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'saved_work_items'"
+  );
+  if (savedWorkTable.length === 0) {
+    database.run(`
+      CREATE TABLE saved_work_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL,
+        category TEXT NOT NULL,
+        content TEXT NOT NULL,
+        deliverable TEXT NOT NULL DEFAULT '',
+        is_completed INTEGER NOT NULL DEFAULT 0,
+        issue_and_action TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        UNIQUE (user_id, name COLLATE NOCASE)
+      );
+    `);
+    schemaChanged = true;
+  }
+
   // 利用者名は /users から登録します。既存の利用者・日報データは変更しません。
   if (schemaChanged) {
     saveDb(database);

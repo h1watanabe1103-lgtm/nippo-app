@@ -44,6 +44,10 @@ export async function GET(request: Request) {
            FROM report_items ri
            INNER JOIN daily_reports dr ON dr.id = ri.daily_report_id
            WHERE dr.user_id = uwc.user_id AND ri.category = uwc.name
+         ) + (
+           SELECT COUNT(*)
+           FROM saved_work_items swi
+           WHERE swi.user_id = uwc.user_id AND swi.category = uwc.name
          ) AS usage_count
        FROM user_work_categories uwc
        WHERE uwc.user_id = ?
@@ -131,7 +135,7 @@ export async function POST(request: Request) {
 
 /**
  * 社員ごとに追加された作業分類を削除します。
- * 標準分類と、保存済み日報で使用中の分類は削除できません。
+ * 標準分類と、保存済み日報または登録済み作業で使用中の分類は削除できません。
  */
 export async function DELETE(request: Request) {
   let body: unknown;
@@ -181,15 +185,24 @@ export async function DELETE(request: Request) {
 
       const usageStatement = db.prepare(
         `SELECT COUNT(*) AS usage_count
-         FROM report_items ri
-         INNER JOIN daily_reports dr ON dr.id = ri.daily_report_id
-         WHERE dr.user_id = ? AND ri.category = (
-           SELECT name FROM user_work_categories WHERE id = ? AND user_id = ?
+         FROM (
+           SELECT ri.id
+           FROM report_items ri
+           INNER JOIN daily_reports dr ON dr.id = ri.daily_report_id
+           WHERE dr.user_id = ? AND ri.category = (
+             SELECT name FROM user_work_categories WHERE id = ? AND user_id = ?
+           )
+           UNION ALL
+           SELECT swi.id
+           FROM saved_work_items swi
+           WHERE swi.user_id = ? AND swi.category = (
+             SELECT name FROM user_work_categories WHERE id = ? AND user_id = ?
+           )
          )`
       );
       let usageCount = 0;
       try {
-        usageStatement.bind([body.userId, categoryId, body.userId]);
+        usageStatement.bind([body.userId, categoryId, body.userId, body.userId, categoryId, body.userId]);
         if (usageStatement.step()) {
           usageCount = Number((usageStatement.getAsObject() as Record<string, unknown>).usage_count ?? 0);
         }
@@ -200,7 +213,7 @@ export async function DELETE(request: Request) {
       if (usageCount > 0) {
         db.run("ROLLBACK");
         return Response.json({
-          error: "この作業分類は保存済みの日報で使用中のため削除できません。該当する日報の分類を変更してから削除してください。",
+          error: "この作業分類は保存済みの日報または登録済み作業で使用中のため削除できません。該当する作業の分類を変更してから削除してください。",
           usageCount,
         }, { status: 409 });
       }
