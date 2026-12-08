@@ -57,7 +57,7 @@ function parseInput(value: unknown): SavedWorkInput | null {
       start === null || end === null ||
       start < 8 * 60 || start >= 24 * 60 ||
       end <= start || end > 24 * 60 ||
-      [...value.content].length > 2000 ||
+      !value.content.trim() || [...value.content].length > 2000 ||
       [...value.deliverable].length > 1000 ||
       [...value.issueAndAction].length > 2000) return null;
 
@@ -276,12 +276,15 @@ export async function DELETE(request: Request) {
       return Response.json({ error: "指定された社員が見つかりません。" }, { status: 404 });
     }
     const statement = db.prepare("DELETE FROM saved_work_items WHERE id = ? AND user_id = ?");
+    let deleted = false;
     try {
       statement.bind([body.id, body.userId]);
       statement.step();
+      deleted = db.getRowsModified() > 0;
     } finally {
       statement.free();
     }
+    if (!deleted) return Response.json({ error: "削除する作業が見つかりません。" }, { status: 404 });
     saveDb(db);
     return Response.json({ message: "登録済み作業を削除しました。" });
   } catch (error) {
