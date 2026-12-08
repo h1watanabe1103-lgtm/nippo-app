@@ -53,12 +53,7 @@ export default function SavedWorkManager({ users, initialUserId }: Props) {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    if (userId <= 0) {
-      setItems([]);
-      setCategories([]);
-      setLoading(false);
-      return;
-    }
+    if (userId <= 0) return;
 
     const controller = new AbortController();
     let active = true;
